@@ -70,6 +70,21 @@ server.listen(0, async () => {
     const bl = (await call('GET', `/t/${tid}/products`, null, a)).body.filter((x) => x.id === b1 || x.id === b2);
     assert.ok(bl.every((x) => x.price === 4500 && /^\d{13}$/.test(x.barcode)) && bl[0].barcode !== bl[1].barcode);
     assert.equal((await call('POST', `/t/${tid}/products/bulk`, { ids: [b1], field: 'sku; DROP', value: 1 }, a)).status, 400);
+    // multi invite + invite link + analysis
+    const mi = (await call('POST', `/t/${tid}/members`, { emails: 'c@x.com, d@x.com\nb@x.com', role: 'member' }, a)).body;
+    assert.deepEqual([mi.invited.length, mi.already.length], [2, 1]);
+    const tok = (await call('GET', `/t/${tid}/invite-link?create=1`, null, a)).body.token;
+    const e = (await call('POST', '/auth/signup', { email: 'e@x.com', name: 'E', password: 'secret1' })).body.token;
+    assert.equal((await call('GET', `/join/${tok}`, null, e)).body.member, false);
+    assert.equal((await call('POST', `/join/${tok}`, null, e)).body.team_id, tid);
+    assert.equal((await call('GET', `/t/${tid}/products`, null, e)).status, 200);
+    await call('POST', `/t/${tid}/invite-link/reset`, null, a);
+    assert.equal((await call('POST', `/join/${tok}`, null, e)).status, 404);
+    await call('POST', `/t/${tid}/products/safety`, { items: [{ id: b1, safety_stock: 9 }] }, a);
+    assert.equal((await call('GET', `/t/${tid}/products/${b1}`, null, a)).body.safety_stock, 9);
+    const an = (await call('GET', `/t/${tid}/reports/analysis?from=${new Date(Date.now() - 864e5 * 3).toISOString()}&to=${new Date().toISOString()}`, null, a)).body;
+    const ap = an.rows.find((r) => r.id === p2);
+    assert.equal(ap.in, 5); assert.equal(ap.current, 5);
     console.log('✓ all API tests passed');
   } catch (e) { console.error('✗', e); process.exitCode = 1; }
   server.close(); fs.rmSync(dir, { recursive: true, force: true });

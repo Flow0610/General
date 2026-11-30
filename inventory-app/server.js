@@ -73,6 +73,7 @@ addColumn('products', 'attrs', "TEXT DEFAULT '{}'");
 addColumn('partners', 'address', "TEXT DEFAULT ''");
 addColumn('teams', 'memo', "TEXT DEFAULT ''");
 addColumn('teams', 'company', "TEXT DEFAULT '{}'");
+addColumn('teams', 'invite_token', 'TEXT');
 
 // ---------- helpers ----------
 const q = (sql) => db.prepare(sql);
@@ -338,6 +339,18 @@ route('POST', '/api/teams', ({ user, body }) => {
   });
 });
 
+route('GET', '/api/join/:token', ({ user, params }) => {
+  const t = one('SELECT id, name FROM teams WHERE invite_token = ?', params.token);
+  if (!t) fail(404, '만료되었거나 올바르지 않은 초대 링크입니다.');
+  return { team_id: t.id, name: t.name, member: !!membership(t.id, user.id) };
+});
+route('POST', '/api/join/:token', ({ user, params }) => {
+  const t = one('SELECT id FROM teams WHERE invite_token = ?', params.token);
+  if (!t) fail(404, '만료되었거나 올바르지 않은 초대 링크입니다.');
+  run("INSERT OR IGNORE INTO memberships (team_id, user_id, role) VALUES (?, ?, 'member')", t.id, user.id);
+  run('DELETE FROM invites WHERE team_id = ? AND email = ?', t.id, user.email);
+  return { team_id: t.id };
+});
 route('POST', '/api/invites/:id/accept', ({ user, params }) => {
   const inv = one('SELECT * FROM invites WHERE id = ? AND email = ?', int(params.id), user.email);
   if (!inv) fail(404, '초대를 찾을 수 없습니다.');
@@ -423,14 +436,46 @@ T('GET', '/members', (ctx) => ({
 }));
 T('POST', '/members', (ctx) => {
   requireRole(ctx, 'manager');
-  const email = normEmail(ctx.body.email);
   const role = ['member', 'manager'].includes(ctx.body.role) ? ctx.body.role : 'member';
-  if (!isEmail(email)) fail(400, '올바른 이메일을 입력하세요.');
-  const u = one('SELECT id FROM users WHERE email = ?', email);
-  if (u && membership(ctx.teamId, u.id)) fail(409, '이미 팀 멤버입니다.');
-  run(`INSERT INTO invites (team_id, email, role, invited_by) VALUES (?, ?, ?, ?)
-       ON CONFLICT(team_id, email) DO UPDATE SET role = excluded.role`, ctx.teamId, email, role, ctx.user.id);
-  return { ok: true, registered: !!u };
+  const raw = Array.isArray(ctx.body.emails) ? ctx.body.emails.join(',') : String(ctx.body.emails ?? ctx.body.email ?? '');
+  const emails = [...new Set(raw.split(/[\s,;]+/).map(normEmail).filter(Boolean))];
+  if (!emails.length) fail(400, '초대할 이메일을 입력하세요.');
+  const bad = emails.filter((e) => !isEmail(e));
+  if (bad.length) fail(400, `올바르지 않은 이메일: ${bad.join(', ')}`);
+  if (emails.length > 50) fail(400, '한 번에 50명까지 초대할 수 있습니다.');
+  const result = { invited: [], already: [] };
+  tx(() => {
+    for (const email of emails) {
+      const u = one('SELECT id FROM users WHERE email = ?', email);
+      if (u && membership(ctx.teamId, u.id)) { result.already.push(email); continue; }
+      run(`INSERT INTO invites (team_id, email, role, invited_by) VALUES (?, ?, ?, ?)
+           ON CONFLICT(team_id, email) DO UPDATE SET role = excluded.role`, ctx.teamId, email, role, ctx.user.id);
+      result.invited.push(email);
+    }
+  });
+  return result;
+});
+
+// 링크로 초대: 링크를 받은 사람은 로그인 후 '멤버' 권한으로 참여
+T('GET', '/invite-link', (ctx) => {
+  requireRole(ctx, 'manager');
+  let t = one('SELECT invite_token FROM teams WHERE id = ?', ctx.teamId).invite_token;
+  if (!t && ctx.query.get('create') === '1') {
+    t = crypto.randomBytes(18).toString('base64url');
+    run('UPDATE teams SET invite_token = ? WHERE id = ?', t, ctx.teamId);
+  }
+  return { token: t || null };
+});
+T('POST', '/invite-link/reset', (ctx) => {
+  requireRole(ctx, 'manager');
+  const t = crypto.randomBytes(18).toString('base64url');
+  run('UPDATE teams SET invite_token = ? WHERE id = ?', t, ctx.teamId);
+  return { token: t };
+});
+T('DELETE', '/invite-link', (ctx) => {
+  requireRole(ctx, 'manager');
+  run('UPDATE teams SET invite_token = NULL WHERE id = ?', ctx.teamId);
+  return { ok: true };
 });
 T('DELETE', '/invites/:iid', (ctx) => {
   requireRole(ctx, 'manager');
@@ -615,6 +660,11 @@ T('POST', '/products/bulk', (ctx) => {
   });
   return { updated: products.length };
 });
+T('POST', '/products/safety', (ctx) => {
+  const items = Array.isArray(ctx.body.items) ? ctx.body.items : [];
+  tx(() => { for (const it of items) run('UPDATE products SET safety_stock = ? WHERE id = ? AND team_id = ?', Math.max(0, int(it.safety_stock)), int(it.id), ctx.teamId); });
+  return { updated: items.length };
+});
 T('POST', '/products/delete', (ctx) => {
   requireRole(ctx, 'manager');
   const ids = (ctx.body.ids || []).map(int);
@@ -691,6 +741,45 @@ T('GET', '/reports/summary', (ctx) => {
     id: p.id, name: p.name, sku: p.sku, start: sumQty(start[p.id] || {}, loc), end: sumQty(end[p.id] || {}, loc),
     ...(agg[p.id] || { in: 0, out: 0, adjust: 0, move_in: 0, move_out: 0 }),
   }));
+});
+
+// 재고 분석: 기간 중 평균 재고량(일말 기준), 회전율, 예상 소진일수, 입출고 합계/일평균
+T('GET', '/reports/analysis', (ctx) => {
+  const from = new Date(ctx.query.get('from')), to = new Date(ctx.query.get('to'));
+  if (isNaN(from) || isNaN(to) || to < from) fail(400, '기간을 확인하세요.');
+  const locs = (ctx.query.get('locations') || '').split(',').map(int).filter(Boolean);
+  const inLoc = (id) => !locs.length || locs.includes(id);
+  const products = listProducts(ctx.teamId);
+  const start = qtyAt(ctx.teamId, from.toISOString());
+  const sum = (m) => Object.entries(m || {}).reduce((a, [l, q]) => a + (inLoc(+l) ? q : 0), 0);
+  const rows = all(`SELECT i.product_id, i.qty, i.delta, t.type, t.location_id, t.to_location_id, t.date
+    FROM tx_items i JOIN transactions t ON t.id = i.tx_id WHERE t.team_id = ? AND t.date > ? AND t.date <= ? ORDER BY t.date`,
+    ctx.teamId, from.toISOString(), to.toISOString());
+  const days = Math.max(1, Math.ceil((to - from) / 864e5));
+  const byProduct = new Map();
+  for (const r of rows) { if (!byProduct.has(r.product_id)) byProduct.set(r.product_id, []); byProduct.get(r.product_id).push(r); }
+  return { days, rows: products.map((p) => {
+    let qty = sum(start[p.id]); let inQ = 0, outQ = 0, acc = 0, idx = 0;
+    const evs = byProduct.get(p.id) || [];
+    for (let d = 1; d <= days; d++) {
+      const dayEnd = new Date(Math.min(from.getTime() + d * 864e5, to.getTime())).toISOString();
+      while (idx < evs.length && evs[idx].date <= dayEnd) {
+        const r = evs[idx++];
+        const here = inLoc(r.location_id);
+        if (here) qty += r.delta;
+        if (r.type === 'move' && inLoc(r.to_location_id)) qty += r.qty;
+        if (r.type === 'in' && here) inQ += r.qty;
+        if (r.type === 'out' && here) outQ += r.qty;
+      }
+      acc += qty;
+    }
+    const current = locs.length ? locs.reduce((a, l) => a + (p.stock[l] || 0), 0) : p.total;
+    const avg = acc / days, dailyOut = outQ / days;
+    return { id: p.id, name: p.name, sku: p.sku, image: p.image, cost: p.cost, price: p.price, brand: p.brand, category: p.category, attrs: p.attrs,
+      current, avg: Math.round(avg * 100) / 100, turnover: avg > 0 ? Math.round((outQ / avg) * 100) / 100 : null,
+      days_left: dailyOut > 0 ? Math.round((current / dailyOut) * 10) / 10 : null,
+      in: inQ, out: outQ, daily_in: Math.round((inQ / days) * 100) / 100, daily_out: Math.round(dailyOut * 100) / 100 };
+  }) };
 });
 
 // analytics

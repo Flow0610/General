@@ -552,3 +552,44 @@ svg.caret-sm { width: 14px; height: 14px; }
   .hist, .inv2 { border-radius: 0; border-left: 0; border-right: 0; }
 }
 .auth-wrap { min-height: 100vh; }
+
+/* ---------- v6: 라벨 용지, 초대 탭, 날짜 이동, 재고 분석 ---------- */
+.lb-grid { display: grid; grid-template-columns: minmax(260px, 1fr) minmax(280px, 1fr) minmax(300px, 1.1fr); gap: 12px; align-items: start; }
+.seg { display: flex; gap: 14px; flex-wrap: wrap; margin-bottom: 12px; }
+.seg label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.seg input { accent-color: var(--primary); }
+.dim-grid { display: grid; grid-template-columns: auto 1fr auto 1fr; gap: 8px 10px; align-items: center; font-size: 13px; }
+.dim-grid label { color: var(--text-2); }
+.pf-money.mm span { left: auto; right: 10px; font-size: 12px; color: var(--text-3); }
+.pf-money.mm .input { padding-left: 10px; padding-right: 34px; text-align: right; }
+.lb-preview { background: #eef1f4; border-radius: 10px; padding: 12px; display: flex; justify-content: center; overflow: auto; --lfs: 9px; }
+.lb-page { position: relative; background: #fff; box-shadow: 0 2px 10px rgba(0,0,0,.12); flex: none; }
+.lb-page .label { position: absolute; border: 1px dashed #c8ced6; padding: 3%; gap: 0; font-size: var(--lfs); }
+.lb-page .label.empty { border-color: #e2e6ea; }
+.lb-page .label.blank { background: repeating-linear-gradient(45deg, #f4f6f8, #f4f6f8 4px, #fff 4px, #fff 8px); }
+.lb-page .label .l-name { font-size: var(--lfs); }
+.lb-page .label .l-price { font-size: calc(var(--lfs) * .9); }
+@media print {
+  #print-area .lb-page { box-shadow: none; page-break-after: always; break-after: page; }
+  #print-area .lb-page:last-child { page-break-after: auto; break-after: auto; }
+  #print-area .lb-page .label { border: 0; padding: 1mm; }
+  #print-area .lb-page .label.blank { background: none; }
+}
+.tabs { display: flex; gap: 18px; border-bottom: 1px solid var(--line); margin-bottom: 16px; }
+.tab { background: none; border: 0; padding: 8px 0; cursor: pointer; color: var(--text-3); border-bottom: 2px solid transparent; margin-bottom: -1px; font-weight: 500; }
+.tab.active { color: var(--primary); border-bottom-color: var(--primary); }
+.inv-email-row { display: flex; gap: 8px; align-items: flex-start; }
+.inv-email-row textarea { flex: 1; min-height: 76px; }
+.inv-side { display: grid; gap: 8px; width: 110px; }
+.date-nav { display: inline-flex; align-items: center; gap: 6px; }
+.date-nav .input { width: 150px; }
+.sa-tbl thead tr.sa-sum th { top: 50px; background: #fff; font-weight: 600; color: var(--text); height: 54px; font-size: 13px; }
+.tbl th.sorted { color: var(--primary); }
+.sa-tbl td.name-cell { min-width: 260px; max-width: 340px; }
+@media (max-width: 1100px) { .lb-grid { grid-template-columns: 1fr 1fr; } .lb-prev-card { grid-column: 1 / -1; } }
+@media (max-width: 900px) { .lb-grid { grid-template-columns: 1fr; } .dim-grid { grid-template-columns: auto 1fr; } .date-nav .input { width: 130px; } }
+
+.dim-grid { grid-template-columns: 1fr 1fr; gap: 10px 12px; }
+.dim-f { display: grid; gap: 4px; }
+.dim-f label { font-size: 12px; }
+@media (max-width: 900px) { .dim-grid { grid-template-columns: 1fr 1fr; } }

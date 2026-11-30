@@ -254,11 +254,14 @@ async function render() {
   $$('.overlay').forEach((o) => o.remove());
   const path = location.hash.slice(1) || '/';
   try {
+    const jm = /^\/join\/([\w-]+)/.exec(path);
+    if (jm) localStorage.setItem('sb_join', jm[1]);
     if (!store.token) {
       if (path === '/signup') return renderAuth('signup');
       return renderAuth('login');
     }
     if (!S.me) await loadMe();
+    if (localStorage.getItem('sb_join')) return renderJoin(localStorage.getItem('sb_join'));
     if (path === '/login' || path === '/signup' || path === '/' || path === '/teams') return renderTeams();
     if (path === '/account') return renderAccountPage();
     const m = /^\/t\/(\d+)\/?([\w-]*)/.exec(path);
@@ -361,7 +364,7 @@ function newTeamModal() {
         try { const r = await api('POST', '/teams', { name: inp.value }); close(); go(`/t/${r.id}/inventory`); } catch (e) { errToast(e); }
       };
       $('#mk', m).onclick = submit;
-      inp.onkeydown = (e) => e.key === 'Enter' && submit();
+      inp.onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) submit(); };
     },
   });
 }
@@ -376,12 +379,12 @@ const NAV = [
   { id: 'history', label: '히스토리', icon: 'history' },
   { group: 'barcode', label: '바코드 인쇄', icon: 'barcode', children: [{ id: 'labels', label: '제품' }] },
   { group: 'extras', label: '추가기능', icon: 'plus', children: [{ id: 'lowstock', label: '재고 부족 알림' }] },
-  { group: 'analytics', label: '분석', icon: 'chart', children: [{ id: 'summary', label: '입출고 요약' }, { id: 'past', label: '과거 수량 조회' }, { id: 'analytics', label: '재고 분석' }] },
+  { group: 'analytics', label: '분석', icon: 'chart', children: [{ id: 'summary', label: '입출고 요약' }, { id: 'past', label: '과거 수량 조회' }, { id: 'stockanalysis', label: '재고 분석' }, { id: 'analytics', label: '대시보드' }] },
   { group: 'data', label: '데이터 관리', icon: 'data', children: [{ id: 'products', label: '제품' }, { id: 'locations', label: '위치' }, { id: 'attributes', label: '속성' }, { id: 'partners', label: '거래처' }] },
   { group: 'settings', label: '설정', icon: 'settings', children: [{ id: 'team', label: '팀 설정' }, { id: 'members', label: '멤버 설정' }] },
 ];
 const PAGE_TITLES = { inventory: '제품 목록', in: '입고', out: '출고', move: '이동', adjust: '조정', history: '히스토리', labels: '바코드 인쇄',
-  analytics: '재고 분석', summary: '입출고 요약', past: '과거 수량 조회', lowstock: '재고 부족 알림', products: '제품', locations: '위치', attributes: '속성',
+  analytics: '대시보드', stockanalysis: '재고 분석', summary: '입출고 요약', past: '과거 수량 조회', lowstock: '재고 부족 알림', products: '제품', locations: '위치', attributes: '속성',
   partners: '거래처', team: '팀 설정', members: '멤버 설정', product: '제품' };
 
 function renderShell(page) {
@@ -426,7 +429,7 @@ function renderShell(page) {
     ]);
   };
   const pages = { inventory: pageInventory, in: pageTx, out: pageTx, move: pageTx, adjust: pageTx, history: pageHistory, labels: pageLabels,
-    analytics: pageAnalytics, lowstock: pageLowStock, summary: pageSummary, past: pagePast, attributes: pageAttributes, product: pageProductForm, products: pageProducts, locations: pageLocations, partners: pagePartners, team: pageTeam, members: pageMembers };
+    analytics: pageAnalytics, lowstock: pageLowStock, summary: pageSummary, past: pagePast, stockanalysis: pageStockAnalysis, attributes: pageAttributes, product: pageProductForm, products: pageProducts, locations: pageLocations, partners: pagePartners, team: pageTeam, members: pageMembers };
   (pages[page] || pageInventory)($('#page'), page);
 }
 const pageHead = (title, crumb = '', right = '') =>
@@ -901,64 +904,10 @@ async function selectTx(el, id, silent) {
   }
 }
 
-// ---------------- 바코드 라벨 인쇄 ----------------
-function pageLabels(el) {
-  S.labelSel ||= new Map();
-  const opt = S.labelOpt ||= { size: 'm', name: true, price: false, field: 'barcode' };
-  let qy = '';
-  el.innerHTML = `${pageHead('라벨 인쇄', '바코드 인쇄', `<button class="btn btn-primary" id="lb-print">${icon('print')} 인쇄</button>`)}
-    <div class="cards-2" style="grid-template-columns:1.3fr 1fr;margin-top:0">
-      <div class="card"><h3>제품 선택</h3><div class="search-box">${icon('search')}<input class="input" id="lb-q" placeholder="제품 검색"></div><div class="pick-list" id="lb-list"></div></div>
-      <div class="card"><h3>라벨 설정</h3>
-        <div class="field"><label>라벨 크기</label><select class="input" id="lb-size"><option value="s">소 (40×20mm)</option><option value="m">중 (50×30mm)</option><option value="l">대 (70×40mm)</option></select></div>
-        <div class="field"><label>바코드 값</label><select class="input" id="lb-field"><option value="barcode">바코드 (없으면 SKU)</option><option value="sku">SKU</option></select></div>
-        <label class="pick-row" style="padding-left:0"><input type="checkbox" class="check" id="lb-name"> 제품명 표시</label>
-        <label class="pick-row" style="padding-left:0"><input type="checkbox" class="check" id="lb-price"> 판매가 표시</label>
-        <h3 style="margin-top:18px">미리보기 <span class="muted" id="lb-total" style="font-weight:400;font-size:13px"></span></h3><div id="lb-preview" class="labels"></div></div></div>`;
-  const sizes = { s: [40, 20], m: [50, 30], l: [70, 40] };
-  const labelHTML = (p) => {
-    const [w, h] = sizes[opt.size];
-    const val = opt.field === 'sku' ? p.sku : p.barcode || p.sku;
-    return `<div class="label" style="width:${w}mm;height:${h}mm">${opt.name ? `<div class="l-name">${esc(p.name)}</div>` : ''}${barcodeSVG(val, { height: 40 })}${opt.price ? `<div class="l-price">${won(p.price)}</div>` : ''}</div>`;
-  };
-  const preview = () => {
-    const first = [...S.labelSel.keys()].map((id) => S.products.find((p) => p.id === id)).filter(Boolean)[0];
-    $('#lb-preview', el).innerHTML = first ? labelHTML(first) : '<div class="muted">제품을 선택하세요.</div>';
-    $('#lb-total', el).textContent = `총 ${fmtNum([...S.labelSel.values()].reduce((a, b) => a + b, 0))}장`;
-  };
-  const drawList = () => {
-    $('#lb-list', el).innerHTML = S.products.filter((p) => !qy || [p.name, p.sku, p.barcode].some((v) => String(v || '').toLowerCase().includes(qy))).map((p) => `
-      <div class="pick-row"><input type="checkbox" class="check" data-id="${p.id}" ${S.labelSel.has(p.id) ? 'checked' : ''}><div class="grow">${esc(p.name)}<div class="muted" style="font-size:12px">${esc(p.barcode || p.sku)}</div></div>
-      <input class="input" type="number" min="1" style="width:70px;height:30px" data-n="${p.id}" value="${S.labelSel.get(p.id) || 1}"></div>`).join('');
-    preview();
-  };
-  $('#lb-q', el).oninput = (e) => { qy = e.target.value.trim().toLowerCase(); drawList(); };
-  $('#lb-list', el).onchange = (e) => {
-    const id = +(e.target.dataset.id || e.target.dataset.n);
-    if (e.target.dataset.id) { e.target.checked ? S.labelSel.set(id, +$(`[data-n="${id}"]`, el).value || 1) : S.labelSel.delete(id); }
-    else if (S.labelSel.has(id)) S.labelSel.set(id, Math.max(1, +e.target.value || 1));
-    preview();
-  };
-  $('#lb-size', el).value = opt.size; $('#lb-field', el).value = opt.field; $('#lb-name', el).checked = opt.name; $('#lb-price', el).checked = opt.price;
-  $('#lb-size', el).onchange = (e) => { opt.size = e.target.value; preview(); };
-  $('#lb-field', el).onchange = (e) => { opt.field = e.target.value; preview(); };
-  $('#lb-name', el).onchange = (e) => { opt.name = e.target.checked; preview(); };
-  $('#lb-price', el).onchange = (e) => { opt.price = e.target.checked; preview(); };
-  $('#lb-print', el).onclick = () => {
-    if (!S.labelSel.size) return toast('제품을 선택하세요.', true);
-    let html = '';
-    for (const [id, n] of S.labelSel) { const p = S.products.find((x) => x.id === id); if (p) html += labelHTML(p).repeat(n); }
-    let area = $('#print-area'); if (!area) { area = document.createElement('div'); area.id = 'print-area'; document.body.appendChild(area); }
-    area.innerHTML = `<div class="labels">${html}</div>`;
-    window.print();
-  };
-  drawList();
-}
-
 // ---------------- 분석 ----------------
 async function pageAnalytics(el) {
   const days = S.anDays ||= 30;
-  el.innerHTML = `${pageHead('재고 분석', '분석', `<select class="input" id="an-days" style="width:130px">${[7, 30, 90, 365].map((d) => `<option value="${d}" ${days === d ? 'selected' : ''}>최근 ${d}일</option>`).join('')}</select>`)}<div class="empty">불러오는 중…</div>`;
+  el.innerHTML = `${pageHead('대시보드', '분석', `<select class="input" id="an-days" style="width:130px">${[7, 30, 90, 365].map((d) => `<option value="${d}" ${days === d ? 'selected' : ''}>최근 ${d}일</option>`).join('')}</select>`)}<div class="empty">불러오는 중…</div>`;
   $('#an-days', el).onchange = (e) => { S.anDays = +e.target.value; pageAnalytics(el); };
   let a;
   try { a = await tapi('GET', `/analytics?days=${days}`); } catch (e) { return errToast(e); }
@@ -976,7 +925,7 @@ async function pageAnalytics(el) {
       return `<rect x="${x + 1}" y="${y(s.in)}" width="${w}" height="${H - pb - y(s.in)}" fill="#3d6af2" rx="1.5"><title>${s.k} 입고 ${fmtNum(s.in)}</title></rect>
         <rect x="${x + 1 + w + 1}" y="${y(s.out)}" width="${w}" height="${H - pb - y(s.out)}" fill="#f04452" rx="1.5"><title>${s.k} 출고 ${fmtNum(s.out)}</title></rect>
         ${i % Math.ceil(series.length / 8) === 0 ? `<text x="${x + bw / 2}" y="${H - 6}" font-size="11" fill="#8b95a1" text-anchor="middle">${s.k.slice(5)}</text>` : ''}`; }).join('')}</svg>`;
-  el.innerHTML = `${pageHead('재고 분석', '분석', `<select class="input" id="an-days" style="width:130px">${[7, 30, 90, 365].map((d) => `<option value="${d}" ${days === d ? 'selected' : ''}>최근 ${d}일</option>`).join('')}</select>`)}
+  el.innerHTML = `${pageHead('대시보드', '분석', `<select class="input" id="an-days" style="width:130px">${[7, 30, 90, 365].map((d) => `<option value="${d}" ${days === d ? 'selected' : ''}>최근 ${d}일</option>`).join('')}</select>`)}
     <div class="kpis">
       <div class="card kpi"><div class="k-label">총 품목</div><div class="k-val">${fmtNum(a.product_count)}</div></div>
       <div class="card kpi"><div class="k-label">총 재고 수량</div><div class="k-val">${fmtNum(a.total_qty)}</div></div>
@@ -988,17 +937,6 @@ async function pageAnalytics(el) {
       <div class="card"><h3>위치별 재고</h3>${S.locations.map((l) => `<div class="list-row"><span>${esc(l.name)}</span><b>${fmtNum(l.total_qty)}</b></div>`).join('')}</div></div>`;
   $('#an-days', el).onchange = (e) => { S.anDays = +e.target.value; pageAnalytics(el); };
 }
-async function pageLowStock(el) {
-  el.innerHTML = `${pageHead('재고 부족 알림', '추가기능')}<div class="empty">불러오는 중…</div>`;
-  await refreshProducts();
-  const low = S.products.filter((p) => p.safety_stock > 0 && p.total < p.safety_stock).sort((a, b) => a.total / a.safety_stock - b.total / b.safety_stock);
-  el.innerHTML = `${pageHead('재고 부족 알림', '추가기능')}<p class="muted" style="margin-top:-8px">안전재고는 데이터 관리 › 제품에서 제품별로 설정할 수 있습니다.</p>
-    <div class="table-wrap"><table class="tbl" style="min-width:560px"><thead><tr><th>제품명</th><th>SKU</th><th class="num">현재 재고</th><th class="num">안전재고</th><th class="num">부족 수량</th></tr></thead>
-    <tbody>${low.map((p) => `<tr class="clickable" data-id="${p.id}"><td class="name-cell">${esc(p.name)}</td><td>${esc(p.sku)}</td><td class="num qty-low">${fmtNum(p.total)}</td><td class="num">${fmtNum(p.safety_stock)}</td><td class="num">${fmtNum(p.safety_stock - p.total)}</td></tr>`).join('')
-      || `<tr><td colspan="5"><div class="empty">안전재고 미달 제품이 없습니다. 👍</div></td></tr>`}</tbody></table></div>`;
-  $('tbody', el).onclick = (e) => { const tr = e.target.closest('[data-id]'); if (tr) productDrawer(+tr.dataset.id); };
-}
-
 function renderAccountPage() {
   const u = S.me.user;
   view().innerHTML = `<div class="teams-page"><div class="teams-head"><button class="btn btn-ghost btn-icon" onclick="history.back()">${icon('left')}</button><h1>내 계정</h1></div>
@@ -1383,7 +1321,7 @@ function pageAttributes(el) {
       const save = async () => {
         try { a ? await tapi('PUT', `/attributes/${a.id}`, { name: inp.value }) : await tapi('POST', '/attributes', { name: inp.value }); await refreshAttributes(); close(); pageAttributes(el); } catch (e) { errToast(e); }
       };
-      $('#at-save', m).onclick = save; inp.onkeydown = (e) => e.key === 'Enter' && save();
+      $('#at-save', m).onclick = save; inp.onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) save(); };
     },
   });
   $('#at-add', el)?.addEventListener('click', () => edit());
@@ -1518,33 +1456,6 @@ async function pageSummary(el) {
   $('#sm-export', el).onclick = () => exportSheet(`입출고요약_${F.from}_${F.to}`, rows.map((r) => ({ 제품명: r.name, SKU: r.sku, 기초재고: r.start, 입고: r.in, 출고: -r.out,
     ...(F.loc ? { 이동입: r.move_in, 이동출: -r.move_out } : {}), 조정: r.adjust, 기말재고: r.end })));
 }
-async function pagePast(el) {
-  const F = (S.pastF ||= { at: toLocalInput(new Date(new Date().setHours(0, 0, 0, 0) - 1)), loc: '', q: '' });
-  el.innerHTML = `${pageHead('과거 수량 조회', '분석', `<button class="btn" id="ps-export">${icon('export')} 엑셀 내보내기</button>`)}
-    <p class="muted" style="margin-top:-8px">선택한 시점에 각 위치에 몇 개가 있었는지 히스토리로 계산해 보여줍니다.</p>
-    <div class="toolbar"><input class="input" type="datetime-local" id="ps-at" value="${F.at}" style="width:220px">
-      <select class="input" id="ps-loc" style="width:160px"><option value="">모든 위치</option>${S.locations.map((l) => `<option value="${l.id}" ${+F.loc === l.id ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select>
-      <div class="search-box" style="width:260px">${icon('search')}<input class="input" id="ps-q" placeholder="제품 검색" value="${esc(F.q)}"></div><span class="muted" id="ps-sum"></span></div>
-    <div class="table-wrap"><table class="tbl"><thead><tr><th>제품명</th><th>SKU</th><th class="num split">${F.loc ? esc(locName(F.loc)) : '총 수량'}</th>
-      ${F.loc ? '' : S.locations.map((l) => `<th class="num">${esc(l.name)}</th>`).join('')}</tr></thead><tbody id="ps-body"><tr><td colspan="9"><div class="empty">불러오는 중…</div></td></tr></tbody></table></div>`;
-  $('#ps-at', el).onchange = (e) => { F.at = e.target.value; pagePast(el); };
-  $('#ps-loc', el).onchange = (e) => { F.loc = e.target.value; pagePast(el); };
-  let rows;
-  try { rows = await tapi('GET', `/reports/past?date=${new Date(F.at).toISOString()}`); } catch (e) { return errToast(e); }
-  const tot = (r) => (F.loc ? r.stock[F.loc] || 0 : Object.values(r.stock).reduce((a, b) => a + b, 0));
-  const draw = () => {
-    const qy = F.q.trim().toLowerCase();
-    const list = rows.filter((r) => !qy || (r.name + r.sku + r.barcode).toLowerCase().includes(qy));
-    $('#ps-sum', el).textContent = `${fmtNum(list.length)}개 품목 · 총 ${fmtNum(list.reduce((a, r) => a + tot(r), 0))}개`;
-    $('#ps-body', el).innerHTML = list.map((r) => `<tr><td class="name-cell">${esc(r.name)}</td><td>${esc(r.sku)}</td><td class="num split qty-strong">${fmtNum(tot(r))}</td>
-      ${F.loc ? '' : S.locations.map((l) => `<td class="num">${fmtNum(r.stock[l.id] || 0)}</td>`).join('')}</tr>`).join('') || '<tr><td colspan="9"><div class="empty">결과 없음</div></td></tr>';
-  };
-  draw();
-  $('#ps-q', el).oninput = debounce((e) => { F.q = e.target.value; draw(); }, 120);
-  $('#ps-export', el).onclick = () => exportSheet(`과거수량_${F.at.replace('T', '_').replace(':', '')}`, rows.map((r) => ({ 제품명: r.name, SKU: r.sku, 바코드: r.barcode, 총수량: tot(r),
-    ...(F.loc ? {} : Object.fromEntries(S.locations.map((l) => [l.name, r.stock[l.id] || 0]))) })));
-}
-
 // ---------------- 설정 ----------------
 function pageTeam(el) {
   const t = S.team, c = t.company || {}, owner = can('owner');
@@ -1582,21 +1493,6 @@ function pageTeam(el) {
   });
 }
 const ROLE_DESC = { owner: '모든 권한이 있습니다.', manager: '멤버 초대, 위치·속성 관리, 제품·내역 삭제 권한을 포함합니다.', member: '제품 관리, 입고, 출고, 이동, 조정 권한을 포함합니다.' };
-function inviteModal(after) {
-  modal({
-    title: '멤버 초대',
-    body: `<div class="field"><label class="req">이메일</label><input class="input" id="inv-email" type="email" placeholder="name@company.com"></div>
-      <div class="field"><label>권한</label><select class="input" id="inv-role"><option value="member">멤버</option><option value="manager">관리자</option></select></div>
-      <p class="muted" style="font-size:13px;margin:0">초대받은 사람이 이 이메일로 가입하거나 로그인하면 팀 선택 화면에서 초대를 수락할 수 있습니다. (초대 메일은 발송되지 않으니 직접 알려주세요.)</p>`,
-    foot: '<button class="btn" data-close>취소</button><button class="btn btn-primary" id="inv-send">초대</button>',
-    onMount: (m, close) => {
-      $('#inv-email', m).focus();
-      $('#inv-send', m).onclick = async () => {
-        try { await tapi('POST', '/members', { email: $('#inv-email', m).value, role: $('#inv-role', m).value }); close(); toast('초대했습니다.'); after(); } catch (e) { errToast(e); }
-      };
-    },
-  });
-}
 async function pageMembers(el) {
   const mem = await tapi('GET', '/members');
   S.members = mem.members;
@@ -1624,6 +1520,311 @@ async function pageMembers(el) {
     try { await tapi('DELETE', `/members/${S.me.user.id}`); S.teamId = null; go('/teams'); } catch (e) { errToast(e); }
   });
   $$('[data-cancel]', el).forEach((b) => (b.onclick = async () => { await tapi('DELETE', `/invites/${b.dataset.cancel}`); pageMembers(el); }));
+}
+
+// ---------------- 바코드 라벨 인쇄 (용지 설정) ----------------
+const LABEL_PRESETS = {
+  'formtec-3100': { name: 'Formtec 3100 (A4, 65칸 38.1×21.2mm)', pw: 210, ph: 297, lw: 38.1, lh: 21.2, cols: 5, rows: 13, top: 10.7, left: 4.6, gx: 2.5, gy: 0 },
+  'a4-3x8': { name: 'A4 24칸 (3×8, 70×37mm)', pw: 210, ph: 297, lw: 70, lh: 37, cols: 3, rows: 8, top: 0.5, left: 0, gx: 0, gy: 0 },
+  'a4-4x10': { name: 'A4 40칸 (4×10, 48.5×25.4mm)', pw: 210, ph: 297, lw: 48.5, lh: 25.4, cols: 4, rows: 10, top: 21.5, left: 8, gx: 0, gy: 0 },
+  'a4-2x7': { name: 'A4 14칸 (2×7, 99×38mm)', pw: 210, ph: 297, lw: 99, lh: 38, cols: 2, rows: 7, top: 15.5, left: 6, gx: 0, gy: 0 },
+};
+function labelLayout(o) {
+  if (o.mode === 'thermal') return { pw: +o.tw, ph: +o.th, lw: +o.tw, lh: +o.th, cols: 1, rows: 1, top: 0, left: 0, gx: 0, gy: 0 };
+  if (o.mode === 'custom') return Object.fromEntries(Object.entries(o.custom).map(([k, v]) => [k, +v || 0]));
+  return LABEL_PRESETS[o.preset];
+}
+function pageLabels(el) {
+  S.labelSel ||= new Map();
+  const saved = JSON.parse(localStorage.getItem('sb_label_opt') || 'null');
+  const o = S.labelOpt ||= saved || { mode: 'sheet', preset: 'formtec-3100', tw: 50, th: 30, custom: { ...LABEL_PRESETS['formtec-3100'] },
+    name: true, price: false, sku: false, field: 'barcode', skip: 0 };
+  delete o.custom.name;
+  const save = () => localStorage.setItem('sb_label_opt', JSON.stringify(o));
+  let qy = '';
+  const C = [['pw', '용지 너비'], ['ph', '용지 높이'], ['lw', '라벨 너비'], ['lh', '라벨 높이'], ['cols', '라벨 가로 개수'], ['rows', '라벨 세로 개수'],
+    ['top', '용지 상단 여백'], ['left', '용지 왼쪽 여백'], ['gx', '라벨 가로 간격'], ['gy', '라벨 세로 간격']];
+  el.innerHTML = `${pageHead('제품 라벨 인쇄', '바코드 인쇄', `<button class="btn btn-primary" id="lb-print">${icon('print')} 인쇄</button>`)}
+    <div class="lb-grid">
+      <div class="card"><h3>1. 제품 선택 <span class="muted" id="lb-total" style="font-weight:400;font-size:13px"></span></h3>
+        <div class="search-box">${icon('search')}<input class="input" id="lb-q" placeholder="제품 검색"></div><div class="pick-list" id="lb-list"></div></div>
+      <div class="card"><h3>2. 용지 설정</h3>
+        <div class="seg">${[['sheet', '라벨 용지'], ['thermal', '감열지'], ['custom', '사용자 정의']].map(([k, v]) => `<label><input type="radio" name="lb-mode" value="${k}" ${o.mode === k ? 'checked' : ''}> ${v}</label>`).join('')}</div>
+        <div id="lb-paper"></div>
+        <h3 style="margin-top:18px">3. 라벨 내용</h3>
+        <div class="field"><label>바코드 값</label><select class="input" id="lb-field"><option value="barcode">바코드 (없으면 SKU)</option><option value="sku">SKU</option></select></div>
+        <div class="seg">${[['name', '제품명'], ['sku', 'SKU'], ['price', '판매가']].map(([k, v]) => `<label><input type="checkbox" data-show="${k}" ${o[k] ? 'checked' : ''}> ${v}</label>`).join('')}</div></div>
+      <div class="card lb-prev-card"><h3>미리보기 <span class="muted" id="lb-pages" style="font-weight:400;font-size:13px"></span></h3><div class="lb-preview" id="lb-preview"></div></div></div>`;
+  const drawPaper = () => {
+    $('#lb-paper', el).innerHTML = o.mode === 'sheet'
+      ? `<div class="field"><label>용지 종류</label><select class="input" id="lb-preset">${Object.entries(LABEL_PRESETS).map(([k, p]) => `<option value="${k}" ${o.preset === k ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>
+         <div class="field"><label>시작 위치 <span class="muted">(이미 사용한 칸 건너뛰기)</span></label><input class="input" type="number" min="0" id="lb-skip" value="${o.skip}"></div>`
+      : o.mode === 'thermal'
+        ? `<div class="grid-2"><div class="field"><label>라벨 너비 (mm)</label><input class="input" type="number" min="10" id="lb-tw" value="${o.tw}"></div>
+           <div class="field"><label>라벨 높이 (mm)</label><input class="input" type="number" min="10" id="lb-th" value="${o.th}"></div></div><p class="muted" style="font-size:12px;margin:0">라벨 프린터(감열지)는 한 장에 라벨 1개씩 인쇄합니다. 인쇄 창에서 용지 크기를 라벨 크기로 맞춰 주세요.</p>`
+        : `<div class="dim-grid">${C.map(([k, l]) => `<div class="dim-f"><label>${l}</label><div class="pf-money mm"><input class="input" type="number" step="0.1" min="0" data-c="${k}" value="${o.custom[k]}"><span>${['cols', 'rows'].includes(k) ? '개' : 'mm'}</span></div></div>`).join('')}</div>
+           <div class="field" style="margin-top:10px"><label>시작 위치</label><input class="input" type="number" min="0" id="lb-skip" value="${o.skip}"></div>`;
+    $('#lb-preset', el)?.addEventListener('change', (e) => { o.preset = e.target.value; save(); preview(); });
+    $('#lb-skip', el)?.addEventListener('input', (e) => { o.skip = Math.max(0, +e.target.value || 0); save(); preview(); });
+    $('#lb-tw', el)?.addEventListener('input', (e) => { o.tw = +e.target.value || 50; save(); preview(); });
+    $('#lb-th', el)?.addEventListener('input', (e) => { o.th = +e.target.value || 30; save(); preview(); });
+    $$('[data-c]', el).forEach((i) => (i.oninput = () => { o.custom[i.dataset.c] = +i.value || 0; save(); preview(); }));
+  };
+  const labelInner = (p) => {
+    const val = o.field === 'sku' ? p.sku : p.barcode || p.sku;
+    return `${o.name ? `<div class="l-name">${esc(p.name)}</div>` : ''}${barcodeSVG(val, { height: 40 })}${o.sku ? `<div class="l-price">${esc(p.sku)}</div>` : ''}${o.price ? `<div class="l-price">${won(p.price)}</div>` : ''}`;
+  };
+  const queue = () => { const q = []; for (const [id, n] of S.labelSel) { const p = S.products.find((x) => x.id === id); if (p) for (let i = 0; i < n; i++) q.push(p); } return q; };
+  const buildPages = (unit, limitPages) => {
+    const L = labelLayout(o), per = Math.max(1, L.cols * L.rows);
+    const skip = o.mode === 'thermal' ? 0 : Math.min(o.skip || 0, per - 1);
+    const items = [...Array(skip).fill(null), ...queue()];
+    const pages = [];
+    for (let i = 0; i < Math.max(items.length, 1); i += per) pages.push(items.slice(i, i + per));
+    const u = (v) => `${v * unit.k}${unit.u}`;
+    const html = pages.slice(0, limitPages || pages.length).map((pg) => `<div class="lb-page" style="width:${u(L.pw)};height:${u(L.ph)}">${pg.map((p, i) => {
+      const c = i % L.cols, r = Math.floor(i / L.cols);
+      return `<div class="label ${p ? '' : 'blank'}" style="left:${u(L.left + c * (L.lw + L.gx))};top:${u(L.top + r * (L.lh + L.gy))};width:${u(L.lw)};height:${u(L.lh)}">${p ? labelInner(p) : ''}</div>`;
+    }).join('')}${limitPages ? Array.from({ length: per - pg.length }, (_, k) => { const i = pg.length + k, c = i % L.cols, r = Math.floor(i / L.cols);
+      return `<div class="label empty" style="left:${u(L.left + c * (L.lw + L.gx))};top:${u(L.top + r * (L.lh + L.gy))};width:${u(L.lw)};height:${u(L.lh)}"></div>`; }).join('') : ''}</div>`).join('');
+    return { html, count: pages.length, L };
+  };
+  const preview = () => {
+    const box = $('#lb-preview', el);
+    const L = labelLayout(o);
+    const k = Math.min((box.clientWidth || 360) / L.pw, 480 / L.ph);
+    const r = buildPages({ k, u: 'px' }, 1);
+    box.innerHTML = r.html;
+    box.style.setProperty('--lfs', `${Math.max(6, Math.min(12, L.lh * k * 0.16))}px`);
+    const total = queue().length;
+    $('#lb-total', el).textContent = `· 라벨 ${fmtNum(total)}장`;
+    $('#lb-pages', el).textContent = total ? `· ${o.mode === 'thermal' ? `${total}장` : `용지 ${r.count}장`} (첫 장 표시)` : '';
+  };
+  const drawList = () => {
+    $('#lb-list', el).innerHTML = S.products.filter((p) => !qy || [p.name, p.sku, p.barcode].some((v) => String(v || '').toLowerCase().includes(qy))).map((p) => `
+      <div class="pick-row"><input type="checkbox" class="check" data-id="${p.id}" ${S.labelSel.has(p.id) ? 'checked' : ''}><div class="grow">${esc(p.name)}<div class="muted" style="font-size:12px">${esc(p.barcode || p.sku)}</div></div>
+      <input class="input" type="number" min="1" style="width:70px;height:30px" data-n="${p.id}" value="${S.labelSel.get(p.id) || 1}"></div>`).join('');
+    preview();
+  };
+  $('#lb-q', el).oninput = (e) => { qy = e.target.value.trim().toLowerCase(); drawList(); };
+  $('#lb-list', el).oninput = $('#lb-list', el).onchange = (e) => {
+    const id = +(e.target.dataset.id || e.target.dataset.n);
+    if (e.target.dataset.id) { e.target.checked ? S.labelSel.set(id, +$(`[data-n="${id}"]`, el).value || 1) : S.labelSel.delete(id); }
+    else if (S.labelSel.has(id)) S.labelSel.set(id, Math.max(1, +e.target.value || 1));
+    preview();
+  };
+  $$('[name=lb-mode]', el).forEach((r) => (r.onchange = () => { o.mode = r.value; save(); drawPaper(); preview(); }));
+  $('#lb-field', el).value = o.field;
+  $('#lb-field', el).onchange = (e) => { o.field = e.target.value; save(); preview(); };
+  $$('[data-show]', el).forEach((c) => (c.onchange = () => { o[c.dataset.show] = c.checked; save(); preview(); }));
+  $('#lb-print', el).onclick = () => {
+    if (!S.labelSel.size) return toast('제품을 선택하세요.', true);
+    const r = buildPages({ k: 1, u: 'mm' });
+    let area = $('#print-area'); if (!area) { area = document.createElement('div'); area.id = 'print-area'; document.body.appendChild(area); }
+    area.innerHTML = `<style>@page { size: ${r.L.pw}mm ${r.L.ph}mm; margin: 0; } #print-area { --lfs: ${Math.max(6, Math.min(10, r.L.lh * 0.45))}pt; }</style>${r.html}`;
+    window.print();
+  };
+  drawPaper(); drawList();
+  window.addEventListener('resize', debounce(() => { if ($('#lb-preview', el)) preview(); }, 150));
+}
+
+// ---------------- 재고 부족 알림 ----------------
+async function pageLowStock(el) {
+  const F = (S.lowF ||= { loc: '', q: '', all: false });
+  await refreshProducts();
+  const qtyOf = (p) => (F.loc ? p.stock[F.loc] || 0 : p.total);
+  const draw = () => {
+    const qy = F.q.trim().toLowerCase();
+    const list = S.products.filter((p) => matchProduct(p, qy) && (F.all ? p.safety_stock > 0 : p.safety_stock > 0 && qtyOf(p) < p.safety_stock))
+      .sort((a, b) => qtyOf(a) / a.safety_stock - qtyOf(b) / b.safety_stock);
+    const hasSafety = S.products.some((p) => p.safety_stock > 0);
+    $('#ls-body', el).innerHTML = list.map((p) => { const q = qtyOf(p), lack = p.safety_stock - q;
+      return `<tr class="clickable" data-id="${p.id}"><td class="name-cell">${esc(p.name)}<div class="muted" style="font-size:12px">${esc(productSub(p))}</div></td><td>${esc(p.sku)}</td>
+        <td class="num ${lack > 0 ? 'qty-low' : 'qty-strong'}">${fmtNum(q)}</td><td class="num">${fmtNum(p.safety_stock)}</td><td class="num">${lack > 0 ? fmtNum(lack) : '-'}</td>
+        <td>${lack > 0 ? '<span class="badge red">부족</span>' : '<span class="badge green">충분</span>'}</td></tr>`; }).join('')
+      || `<tr><td colspan="6"><div class="empty">${hasSafety ? '재고가 부족한 제품이 없습니다. 👍' : '설정된 안전 재고가 없습니다.<br>"안전 재고 설정"으로 제품별 안전 재고를 정하고 재고 부족 알림을 받아보세요.'}</div></td></tr>`;
+  };
+  el.innerHTML = `${pageHead('재고 부족 알림', '추가기능', `<button class="btn btn-primary" id="ls-set">${icon('settings')} 안전 재고 설정</button>`)}
+    <div class="toolbar"><select class="input" id="ls-loc" style="width:170px"><option value="">전체 위치</option>${S.locations.map((l) => `<option value="${l.id}" ${+F.loc === l.id ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select>
+      <div class="search-box" style="width:320px;max-width:100%">${icon('search')}<input class="input" id="ls-q" placeholder="이름, 바코드, 속성 검색" value="${esc(F.q)}"></div>
+      <label class="check-label"><input type="checkbox" class="check" id="ls-all" ${F.all ? 'checked' : ''}> 안전 재고 설정된 제품 모두 보기</label></div>
+    <div class="table-wrap"><table class="tbl" style="min-width:640px"><thead><tr><th>제품명</th><th>SKU</th><th class="num">${F.loc ? esc(locName(F.loc)) + ' 재고' : '현재 재고'}</th><th class="num">안전 재고</th><th class="num">부족 수량</th><th>상태</th></tr></thead><tbody id="ls-body"></tbody></table></div>`;
+  draw();
+  $('#ls-loc', el).onchange = (e) => { F.loc = e.target.value; pageLowStock(el); };
+  $('#ls-q', el).oninput = debounce((e) => { F.q = e.target.value; draw(); }, 120);
+  $('#ls-all', el).onchange = (e) => { F.all = e.target.checked; draw(); };
+  $('#ls-body', el).onclick = (e) => { const tr = e.target.closest('[data-id]'); if (tr) productDrawer(+tr.dataset.id); };
+  $('#ls-set', el).onclick = () => safetyModal(() => pageLowStock(el));
+}
+function safetyModal(after) {
+  const vals = new Map(S.products.map((p) => [p.id, p.safety_stock]));
+  let qy = '';
+  modal({
+    title: '안전 재고 설정', wide: true,
+    body: `<p class="muted" style="margin:0 0 10px;font-size:13px">재고가 안전 재고보다 적어지면 재고 부족 알림 목록에 표시됩니다. 0이면 알림을 받지 않습니다.</p>
+      <div style="display:flex;gap:8px"><div class="search-box" style="flex:1">${icon('search')}<input class="input" id="sf-q" placeholder="제품 검색"></div>
+      <input class="input" type="number" min="0" id="sf-all" placeholder="일괄 값" style="width:110px"><button class="btn" id="sf-apply">검색 결과에 적용</button></div>
+      <div class="pick-list" id="sf-list"></div>`,
+    foot: '<button class="btn" data-close>취소</button><button class="btn btn-primary" id="sf-save">저장</button>',
+    onMount: (m, close) => {
+      const filtered = () => S.products.filter((p) => matchProduct(p, qy));
+      const draw = () => {
+        $('#sf-list', m).innerHTML = filtered().map((p) => `<div class="pick-row" style="cursor:default"><div class="grow">${esc(p.name)}<div class="muted" style="font-size:12px">${esc(p.sku)} · 현재 ${fmtNum(p.total)}</div></div>
+          <input class="input" type="number" min="0" style="width:100px;text-align:right" data-sf="${p.id}" value="${vals.get(p.id) || ''}" placeholder="0"></div>`).join('') || '<div class="empty">결과 없음</div>';
+      };
+      draw();
+      $('#sf-q', m).oninput = (e) => { qy = e.target.value.trim().toLowerCase(); draw(); };
+      $('#sf-list', m).oninput = (e) => { const id = +e.target.dataset.sf; if (id) vals.set(id, Math.max(0, Math.trunc(+e.target.value || 0))); };
+      $('#sf-apply', m).onclick = () => { const v = Math.max(0, Math.trunc(+$('#sf-all', m).value || 0)); filtered().forEach((p) => vals.set(p.id, v)); draw(); };
+      $('#sf-save', m).onclick = async () => {
+        const items = S.products.filter((p) => vals.get(p.id) !== p.safety_stock).map((p) => ({ id: p.id, safety_stock: vals.get(p.id) || 0 }));
+        try { if (items.length) await tapi('POST', '/products/safety', { items }); await refreshProducts(); close(); toast(`${items.length}개 제품의 안전 재고를 저장했습니다.`); after && after(); } catch (e) { errToast(e); }
+      };
+    },
+  });
+}
+
+// ---------------- 과거 수량 조회 (날짜 이동) ----------------
+async function pagePast(el) {
+  const F = (S.pastF2 ||= { date: dateInput(new Date(Date.now() - 864e5)), loc: '', q: '', inStock: true });
+  el.innerHTML = `${pageHead('과거 수량 조회', '분석', `<button class="btn" id="ps-export">${icon('export')} 엑셀 내보내기</button>`)}
+    <div class="toolbar"><div class="date-nav"><button class="btn btn-icon" id="ps-prev">${icon('left')}</button><input class="input" type="date" id="ps-date" value="${F.date}" max="${dateInput(new Date())}"><button class="btn btn-icon" id="ps-next" style="transform:scaleX(-1)">${icon('left')}</button></div>
+      <select class="input" id="ps-loc" style="width:160px"><option value="">모든 위치</option>${S.locations.map((l) => `<option value="${l.id}" ${+F.loc === l.id ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select>
+      <div class="search-box" style="width:260px">${icon('search')}<input class="input" id="ps-q" placeholder="이름, 바코드, 속성 검색" value="${esc(F.q)}"></div>
+      <label class="check-label"><input type="checkbox" class="check" id="ps-stock" ${F.inStock ? 'checked' : ''}> 재고 보유</label><span class="muted" id="ps-sum"></span></div>
+    <p class="muted" style="margin:-4px 0 12px;font-size:13px">${esc(F.date)} 하루가 끝난 시점(23:59)의 수량입니다.</p>
+    <div class="table-wrap"><table class="tbl"><thead><tr><th>제품명</th><th>SKU</th><th class="num split">${F.loc ? esc(locName(F.loc)) : '총 수량'}</th>
+      ${F.loc ? '' : S.locations.map((l) => `<th class="num">${esc(l.name)}</th>`).join('')}</tr></thead><tbody id="ps-body"><tr><td colspan="9"><div class="empty">불러오는 중…</div></td></tr></tbody></table></div>`;
+  const shift = (d) => { const t = new Date(F.date + 'T12:00:00'); t.setDate(t.getDate() + d); if (t <= new Date()) { F.date = dateInput(t); pagePast(el); } };
+  $('#ps-prev', el).onclick = () => shift(-1);
+  $('#ps-next', el).onclick = () => shift(1);
+  $('#ps-date', el).onchange = (e) => { if (e.target.value) { F.date = e.target.value; pagePast(el); } };
+  $('#ps-loc', el).onchange = (e) => { F.loc = e.target.value; pagePast(el); };
+  let rows;
+  try { rows = await tapi('GET', `/reports/past?date=${new Date(F.date + 'T23:59:59.999').toISOString()}`); } catch (e) { return errToast(e); }
+  const tot = (r) => (F.loc ? r.stock[F.loc] || 0 : Object.values(r.stock).reduce((a, b) => a + b, 0));
+  const filtered = () => { const qy = F.q.trim().toLowerCase(); return rows.filter((r) => (!qy || (r.name + r.sku + r.barcode).toLowerCase().includes(qy)) && (!F.inStock || tot(r) > 0)); };
+  const draw = () => {
+    const list = filtered();
+    $('#ps-sum', el).textContent = `${fmtNum(list.length)}개 품목 · 총 ${fmtNum(list.reduce((a, r) => a + tot(r), 0))}개`;
+    $('#ps-body', el).innerHTML = list.map((r) => `<tr><td class="name-cell">${esc(r.name)}</td><td>${esc(r.sku)}</td><td class="num split qty-strong">${fmtNum(tot(r))}</td>
+      ${F.loc ? '' : S.locations.map((l) => `<td class="num">${fmtNum(r.stock[l.id] || 0)}</td>`).join('')}</tr>`).join('') || '<tr><td colspan="9"><div class="empty">해당 날짜에 재고가 있는 제품이 없습니다.</div></td></tr>';
+  };
+  draw();
+  $('#ps-q', el).oninput = debounce((e) => { F.q = e.target.value; draw(); }, 120);
+  $('#ps-stock', el).onchange = (e) => { F.inStock = e.target.checked; draw(); };
+  $('#ps-export', el).onclick = () => exportSheet(`과거수량_${F.date}`, filtered().map((r) => ({ 제품명: r.name, SKU: r.sku, 바코드: r.barcode, 총수량: tot(r),
+    ...(F.loc ? {} : Object.fromEntries(S.locations.map((l) => [l.name, r.stock[l.id] || 0]))) })));
+}
+
+// ---------------- 재고 분석 (표) ----------------
+async function pageStockAnalysis(el) {
+  const now = new Date();
+  const F = (S.saF ||= { from: dateInput(new Date(now.getTime() - 29 * 864e5)), to: dateInput(now), locs: [], q: '', sort: { key: 'name', dir: 1 } });
+  const COLS = [['current', '현재 재고량'], ['avg', '기간 중 평균 재고량'], ['turnover', '재고 회전율'], ['days_left', '예상 재고 소진일수'],
+    ['in', '총 입고량'], ['out', '총 출고량'], ['daily_in', '일 평균 입고량'], ['daily_out', '일 평균 출고량']];
+  const locLabel = !F.locs.length ? '모든 위치' : F.locs.length === 1 ? locName(F.locs[0]) : `${locName(F.locs[0])} 외 ${F.locs.length - 1}개`;
+  el.innerHTML = `${pageHead('재고 분석', '분석', `<button class="btn" id="sa-export">${icon('export')} 엑셀 내보내기</button>`)}
+    <div class="toolbar"><div class="date-nav"><button class="btn btn-icon" id="sa-prev">${icon('left')}</button><input class="input" type="date" id="sa-from" value="${F.from}"><span>~</span><input class="input" type="date" id="sa-to" value="${F.to}" max="${dateInput(now)}"><button class="btn btn-icon" id="sa-next" style="transform:scaleX(-1)">${icon('left')}</button></div>
+      <button class="btn" id="sa-loc">${icon('pin')} ${esc(locLabel)} ${icon('caret', 'caret-sm')}</button>
+      <div class="search-box" style="width:260px">${icon('search')}<input class="input" id="sa-q" placeholder="이름, 바코드, 속성 검색" value="${esc(F.q)}"></div></div>
+    <div class="table-wrap"><table class="tbl sa-tbl"><thead><tr><th class="sortable split" data-sort="name">제품 정보</th>${COLS.map(([k, l]) => `<th class="num sortable" data-sort="${k}">${l}</th>`).join('')}</tr>
+      <tr class="sa-sum" id="sa-sum"></tr></thead><tbody id="sa-body"><tr><td colspan="9"><div class="empty">계산 중…</div></td></tr></tbody></table></div>
+    <p class="muted" style="font-size:12px;margin-top:10px">재고 회전율 = 총 출고량 ÷ 기간 중 평균 재고량 · 예상 재고 소진일수 = 현재 재고량 ÷ 일 평균 출고량 · 평균 재고량은 매일 마감 수량의 평균입니다.</p>`;
+  const span = Math.round((new Date(F.to) - new Date(F.from)) / 864e5);
+  const shift = (dir) => { const f = new Date(F.from + 'T12:00:00'), t = new Date(F.to + 'T12:00:00'); f.setDate(f.getDate() + dir * (span + 1)); t.setDate(t.getDate() + dir * (span + 1));
+    if (t > now) return; F.from = dateInput(f); F.to = dateInput(t); pageStockAnalysis(el); };
+  $('#sa-prev', el).onclick = () => shift(-1);
+  $('#sa-next', el).onclick = () => shift(1);
+  $('#sa-from', el).onchange = (e) => { F.from = e.target.value; pageStockAnalysis(el); };
+  $('#sa-to', el).onchange = (e) => { F.to = e.target.value; pageStockAnalysis(el); };
+  $('#sa-loc', el).onclick = () => modal({
+    title: '위치 선택',
+    body: S.locations.map((l) => `<label class="pick-row"><input type="checkbox" class="check" data-l="${l.id}" ${F.locs.includes(l.id) ? 'checked' : ''}><div class="grow">${esc(l.name)}</div></label>`).join('')
+      + '<p class="muted" style="font-size:12px;margin:10px 0 0">아무것도 선택하지 않으면 모든 위치를 합산합니다.</p>',
+    foot: '<button class="btn btn-primary" id="sa-lok">적용</button>',
+    onMount: (m, close) => { $('#sa-lok', m).onclick = () => { F.locs = $$('[data-l]', m).filter((c) => c.checked).map((c) => +c.dataset.l); close(); pageStockAnalysis(el); }; },
+  });
+  let data;
+  try { data = await tapi('GET', `/reports/analysis?from=${new Date(F.from + 'T00:00:00').toISOString()}&to=${new Date(F.to + 'T23:59:59.999').toISOString()}&locations=${F.locs.join(',')}`); } catch (e) { return errToast(e); }
+  const fmt = (v) => (v === null || v === undefined ? '-' : fmtNum(v));
+  const filtered = () => { const qy = F.q.trim().toLowerCase(); const { key, dir } = F.sort;
+    return data.rows.filter((r) => matchProduct(r, qy)).sort((a, b) => (key === 'name' ? a.name.localeCompare(b.name, 'ko') : (a[key] ?? -1) - (b[key] ?? -1)) * dir); };
+  const draw = () => {
+    const list = filtered();
+    const sum = (k) => list.reduce((a, r) => a + (r[k] || 0), 0);
+    const avgSum = sum('avg'), outSum = sum('out'), dOut = outSum / data.days;
+    const agg = { current: sum('current'), avg: Math.round(avgSum * 100) / 100, turnover: avgSum ? Math.round((outSum / avgSum) * 100) / 100 : null,
+      days_left: dOut ? Math.round((sum('current') / dOut) * 10) / 10 : null, in: sum('in'), out: outSum, daily_in: Math.round((sum('in') / data.days) * 100) / 100, daily_out: Math.round(dOut * 100) / 100 };
+    $('#sa-sum', el).innerHTML = `<th class="split"><span class="muted">합계 · ${data.days}일</span><br>${fmtNum(list.length)}개 품목</th>${COLS.map(([k]) => `<th class="num">${fmt(agg[k])}</th>`).join('')}`;
+    $$('[data-sort]', el).forEach((th) => th.classList.toggle('sorted', th.dataset.sort === F.sort.key));
+    $('#sa-body', el).innerHTML = list.map((r) => `<tr><td class="name-cell split"><div style="display:flex;gap:10px;align-items:center">${r.image ? `<img class="thumb" src="${r.image}">` : '<div class="thumb"></div>'}
+      <div style="min-width:0"><div>${esc(r.name)}</div><div class="muted" style="font-size:12px;overflow:hidden;text-overflow:ellipsis">${esc(productSub(r))}</div></div></div></td>
+      ${COLS.map(([k]) => `<td class="num ${k === 'current' ? 'qty-strong' : ''}">${fmt(r[k])}</td>`).join('')}</tr>`).join('') || '<tr><td colspan="9"><div class="empty">결과 없음</div></td></tr>';
+  };
+  draw();
+  $('#sa-q', el).oninput = debounce((e) => { F.q = e.target.value; draw(); }, 120);
+  $('thead', el).onclick = (e) => { const th = e.target.closest('[data-sort]'); if (!th) return; const k = th.dataset.sort; F.sort = { key: k, dir: F.sort.key === k ? -F.sort.dir : k === 'name' ? 1 : -1 }; draw(); };
+  $('#sa-export', el).onclick = () => exportSheet(`재고분석_${F.from}_${F.to}`, filtered().map((r) => ({ 제품명: r.name, SKU: r.sku, ...Object.fromEntries(COLS.map(([k, l]) => [l, r[k] ?? null])) })));
+}
+
+// ---------------- 멤버 초대 (이메일 / 링크) ----------------
+function inviteModal(after) {
+  modal({
+    title: '멤버 초대',
+    body: `<div class="tabs"><button class="tab active" data-tab="email">이메일로 초대</button><button class="tab" data-tab="link">링크로 초대</button></div>
+      <div data-pane="email"><div class="inv-email-row"><textarea class="input" id="inv-emails" rows="3" placeholder="name@company.com, name@company.com, ..."></textarea>
+        <div class="inv-side"><select class="input" id="inv-role"><option value="member">멤버</option><option value="manager">관리자</option></select><button class="btn btn-primary" id="inv-send" disabled>초대</button></div></div>
+        <p class="muted" style="font-size:12px;margin:10px 0 0">여러 명은 쉼표나 줄바꿈으로 구분하세요. 초대받은 사람이 이 이메일로 가입·로그인하면 팀 선택 화면에서 수락할 수 있습니다. (초대 메일은 발송되지 않으니 직접 알려주세요.)</p></div>
+      <div data-pane="link" class="hidden"><p style="margin:0 0 10px;font-size:13px">이 링크를 받은 사람은 로그인(또는 가입) 후 <b>멤버</b> 권한으로 바로 팀에 참여합니다.</p>
+        <div id="inv-link-box" class="muted">불러오는 중…</div></div>`,
+    onMount: (m, close) => {
+      const ta = $('#inv-emails', m), btn = $('#inv-send', m);
+      ta.focus();
+      ta.oninput = () => { btn.disabled = !ta.value.trim(); };
+      btn.onclick = async () => {
+        try {
+          const r = await tapi('POST', '/members', { emails: ta.value, role: $('#inv-role', m).value });
+          close();
+          toast(`${r.invited.length}명을 초대했습니다.${r.already.length ? ` (이미 멤버 ${r.already.length}명 제외)` : ''}`);
+          after();
+        } catch (e) { errToast(e); }
+      };
+      const linkUrl = (t) => `${location.origin}/#/join/${t}`;
+      const drawLink = (t) => {
+        $('#inv-link-box', m).innerHTML = t
+          ? `<div style="display:flex;gap:8px"><input class="input" id="inv-url" readonly value="${esc(linkUrl(t))}"><button class="btn btn-primary" id="inv-copy">복사</button></div>
+             <div style="display:flex;gap:8px;margin-top:10px"><button class="btn btn-sm" id="inv-reset">새 링크 만들기</button><button class="btn btn-sm btn-danger" id="inv-off">링크 비활성화</button></div>
+             <p class="muted" style="font-size:12px;margin:8px 0 0">새 링크를 만들거나 비활성화하면 이전 링크로는 참여할 수 없습니다.</p>`
+          : `<button class="btn btn-primary" id="inv-make">초대 링크 만들기</button>`;
+        $('#inv-copy', m)?.addEventListener('click', async () => {
+          const u = $('#inv-url', m); u.select();
+          try { await navigator.clipboard.writeText(u.value); } catch { document.execCommand('copy'); }
+          toast('링크를 복사했습니다.');
+        });
+        $('#inv-make', m)?.addEventListener('click', async () => drawLink((await tapi('GET', '/invite-link?create=1')).token));
+        $('#inv-reset', m)?.addEventListener('click', async () => { if (await confirmBox('새 링크를 만들까요? 이전 링크는 더 이상 사용할 수 없습니다.')) drawLink((await tapi('POST', '/invite-link/reset')).token); });
+        $('#inv-off', m)?.addEventListener('click', async () => { await tapi('DELETE', '/invite-link'); drawLink(null); toast('링크를 비활성화했습니다.'); });
+      };
+      let loaded = false;
+      $$('.tab', m).forEach((t) => (t.onclick = async () => {
+        $$('.tab', m).forEach((x) => x.classList.toggle('active', x === t));
+        $$('[data-pane]', m).forEach((p) => p.classList.toggle('hidden', p.dataset.pane !== t.dataset.tab));
+        if (t.dataset.tab === 'link' && !loaded) { loaded = true; try { drawLink((await tapi('GET', '/invite-link')).token); } catch (e) { errToast(e); } }
+      }));
+    },
+  });
+}
+async function renderJoin(token) {
+  let info;
+  try { info = await api('GET', `/join/${token}`); } catch (e) { toast(e.message, true); localStorage.removeItem('sb_join'); return go('/teams'); }
+  localStorage.removeItem('sb_join');
+  if (info.member) { toast('이미 참여한 팀입니다.'); return go(`/t/${info.team_id}/inventory`); }
+  view().innerHTML = `<div class="auth-wrap"><div class="auth-card"><div class="brand"><div class="brand-logo">${BOLT}</div>StockBox</div>
+    <h1>팀 초대</h1><p class="sub"><b>${esc(info.name)}</b> 팀에 멤버로 참여할까요?</p>
+    <button class="btn btn-primary btn-lg btn-block" id="jn-ok">참여하기</button><button class="btn btn-block" style="margin-top:8px" id="jn-no">취소</button></div></div>`;
+  $('#jn-ok').onclick = async () => { try { const r = await api('POST', `/join/${token}`); await loadMe(); toast('팀에 참여했습니다.'); go(`/t/${r.team_id}/inventory`); } catch (e) { errToast(e); } };
+  $('#jn-no').onclick = () => go('/teams');
 }
 
 // ---------------- boot ----------------
