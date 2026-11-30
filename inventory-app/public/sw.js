@@ -1,6 +1,6 @@
 // 네트워크 우선, 오프라인일 때 앱 화면(셸)만 캐시에서 제공. API는 캐시하지 않음.
-const CACHE = 'stockbox-v1';
-const SHELL = ['/', '/index.html', '/styles.css', '/app.js', '/icon.svg', '/manifest.webmanifest'];
+const CACHE = 'stockbox-v2';
+const SHELL = ['/', '/index.html', '/styles.css', '/app.js', '/xlsx.js', '/icon.svg', '/manifest.webmanifest'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))));

@@ -167,18 +167,6 @@ function popMenu(anchor, items) {
 function closeMenus() { $$('.menu').forEach((m) => m.remove()); }
 
 // ---------------- spreadsheet import/export ----------------
-let xlsxPromise;
-function loadXLSX() {
-  if (window.XLSX) return Promise.resolve(window.XLSX);
-  xlsxPromise ||= new Promise((resolve, reject) => {
-    const s = document.createElement('script');
-    s.src = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
-    s.onload = () => resolve(window.XLSX);
-    s.onerror = () => { xlsxPromise = null; reject(new Error('엑셀 라이브러리를 불러오지 못했습니다.')); };
-    document.head.appendChild(s);
-  });
-  return xlsxPromise;
-}
 function parseCSV(text) {
   const rows = []; let row = [], cell = '', q = false;
   for (let i = 0; i < text.length; i++) {
@@ -201,33 +189,18 @@ async function readSheet(file) {
   if (/\.csv$/i.test(file.name)) {
     const buf = await file.arrayBuffer();
     let text = new TextDecoder('utf-8').decode(buf);
-    if (text.includes('�')) text = new TextDecoder('euc-kr').decode(buf);
+    if (text.includes('\uFFFD')) text = new TextDecoder('euc-kr').decode(buf);
     return parseCSV(text);
   }
-  const XLSX = await loadXLSX();
-  const wb = XLSX.read(await file.arrayBuffer());
-  return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '', raw: false });
+  if (/\.xls$/i.test(file.name)) throw new Error('예전 엑셀 형식(.xls)은 지원하지 않습니다. 엑셀에서 "다른 이름으로 저장 → .xlsx"로 저장한 뒤 가져오세요.');
+  return window.SimpleXlsx.readXlsx(await file.arrayBuffer());
 }
 async function exportSheet(name, rows) {
   if (!rows.length) return toast('내보낼 데이터가 없습니다.', true);
-  try {
-    const XLSX = await loadXLSX();
-    const ws = XLSX.utils.json_to_sheet(rows);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Sheet1');
-    XLSX.writeFile(wb, `${name}_${fmtDate(new Date())}.xlsx`);
-  } catch {
-    const keys = Object.keys(rows[0]);
-    const cell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const csv = '﻿' + [keys.map(cell).join(','), ...rows.map((r) => keys.map((k) => cell(r[k])).join(','))].join('\r\n');
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-    a.download = `${name}_${fmtDate(new Date())}.csv`;
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-  }
+  try { window.SimpleXlsx.writeXlsx(rows, `${name}_${fmtDate(new Date())}.xlsx`, name.split('_')[0]); }
+  catch (e) { errToast(e); }
 }
-function pickFile(accept = '.xlsx,.xls,.csv') {
+function pickFile(accept = '.xlsx,.csv') {
   return new Promise((resolve) => {
     const inp = document.createElement('input');
     inp.type = 'file'; inp.accept = accept;
@@ -872,7 +845,8 @@ async function pageHistory(el) {
     const rows = await fetchHistory({ items: '1', limit: 2000 });
     exportSheet('히스토리', rows.flatMap((t) => t.items.map((i) => ({
       일시: fmtDT(t.date), 유형: TYPE[t.type].label, 위치: t.location_name || '', 이동위치: t.to_location_name || '', 거래처: t.partner_name || '',
-      제품명: i.product_name, 수량: i.qty, '변경 전': i.before_qty, '변경 후': i.after_qty, 작성자: t.user_name || '', 메모: t.memo,
+      제품명: i.product_name, SKU: i.sku || '', 수량: i.qty, 변동: t.type === 'move' ? null : i.delta,
+      '변경 전': t.type === 'move' ? null : i.before_qty, '변경 후': t.type === 'move' ? null : i.after_qty, 작성자: t.user_name || '', 메모: t.memo,
     }))));
   };
   let rows;
@@ -1075,6 +1049,7 @@ function pageInventory(el) {
     let list = S.products.filter((p) => matchProduct(p, qy) && (!V.inStock || qtyOf(p) > 0));
     const cmp = { name: (a, b) => a.name.localeCompare(b.name, 'ko'), qtyDesc: (a, b) => qtyOf(b) - qtyOf(a), qtyAsc: (a, b) => qtyOf(a) - qtyOf(b), newest: (a, b) => b.id - a.id }[V.sort];
     list = list.sort(cmp);
+    V.lastList = list;
     $('#iv-count', el).innerHTML = `<span>${fmtNum(list.length)}개 품목</span><span>총 ${fmtNum(list.reduce((a, p) => a + qtyOf(p), 0))}</span>`;
     let html = '';
     if (V.group) {
@@ -1133,9 +1108,15 @@ function pageInventory(el) {
     if (isMobile()) productDrawer(p.id); else { V.q = ''; V.sel = p.id; pageInventory(el); $(`.inv-row[data-id="${p.id}"]`, el)?.scrollIntoView({ block: 'center' }); }
   }, { once: true });
   $('#iv-refresh', el).onclick = async () => { await Promise.all([refreshProducts(), refreshLocations()]); pageInventory(el); toast('최신 재고를 불러왔습니다.'); };
-  $('#iv-export', el).onclick = () => exportSheet('재고현황', S.products.map((p) => ({
-    ...productRow(p), ...Object.fromEntries(S.locations.map((l) => [l.name, p.stock[l.id] || 0])),
-  })));
+  $('#iv-export', el).onclick = () => {
+    const list = V.lastList || S.products;
+    exportSheet(V.loc ? `재고현황_${locName(V.loc)}` : '재고현황', list.map((p) => ({
+      제품명: p.name, SKU: p.sku, 바코드: p.barcode,
+      ...Object.fromEntries(attrList().map((a) => [a.name, attrVal(p, a)])),
+      구매가: p.cost, 판매가: p.price,
+      ...(V.loc ? { [locName(V.loc)]: p.stock[V.loc] || 0 } : { '총 수량': p.total, ...Object.fromEntries(S.locations.map((l) => [l.name, p.stock[l.id] || 0])) }),
+    })));
+  };
 }
 
 // ---------------- 데이터 관리 › 제품 ----------------
@@ -1391,8 +1372,8 @@ async function pageSummary(el) {
   };
   draw();
   $('#sm-q', el).oninput = debounce((e) => { F.q = e.target.value; draw(); }, 120);
-  $('#sm-export', el).onclick = () => exportSheet(`입출고요약_${F.from}_${F.to}`, rows.map((r) => ({ 제품명: r.name, SKU: r.sku, 기초재고: r.start, 입고: r.in, 출고: r.out,
-    ...(F.loc ? { 이동입: r.move_in, 이동출: r.move_out } : {}), 조정: r.adjust, 기말재고: r.end })));
+  $('#sm-export', el).onclick = () => exportSheet(`입출고요약_${F.from}_${F.to}`, rows.map((r) => ({ 제품명: r.name, SKU: r.sku, 기초재고: r.start, 입고: r.in, 출고: -r.out,
+    ...(F.loc ? { 이동입: r.move_in, 이동출: -r.move_out } : {}), 조정: r.adjust, 기말재고: r.end })));
 }
 async function pagePast(el) {
   const F = (S.pastF ||= { at: toLocalInput(new Date(new Date().setHours(0, 0, 0, 0) - 1)), loc: '', q: '' });

@@ -604,7 +604,7 @@ T('GET', '/transactions', (ctx) => {
     LEFT JOIN locations l ON l.id = t.location_id LEFT JOIN locations l2 ON l2.id = t.to_location_id
     LEFT JOIN partners p ON p.id = t.partner_id LEFT JOIN users u ON u.id = t.user_id
     WHERE ${where.join(' AND ')} ORDER BY t.date ${order}, t.id ${order} LIMIT ?`, ...args, limit);
-  if (qs.get('items') === '1') for (const r of rows) r.items = all('SELECT * FROM tx_items WHERE tx_id = ?', r.id);
+  if (qs.get('items') === '1') for (const r of rows) r.items = all('SELECT i.*, pr.sku FROM tx_items i LEFT JOIN products pr ON pr.id = i.product_id WHERE i.tx_id = ? ORDER BY i.id', r.id);
   return rows;
 });
 T('GET', '/transactions/:id', (ctx) => getTransaction(ctx.teamId, ctx.params.id));
