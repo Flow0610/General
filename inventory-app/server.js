@@ -74,6 +74,8 @@ addColumn('partners', 'address', "TEXT DEFAULT ''");
 addColumn('teams', 'memo', "TEXT DEFAULT ''");
 addColumn('teams', 'company', "TEXT DEFAULT '{}'");
 addColumn('teams', 'invite_token', 'TEXT');
+addColumn('teams', 'settings', "TEXT DEFAULT '{}'");
+addColumn('teams', 'logo', "TEXT DEFAULT ''");
 
 // ---------- helpers ----------
 const q = (sql) => db.prepare(sql);
@@ -304,7 +306,7 @@ route('POST', '/api/auth/logout', ({ req }) => {
 });
 
 route('GET', '/api/me', ({ user }) => {
-  const teams = all(`SELECT t.id, t.name, t.plan, m.role,
+  const teams = all(`SELECT t.id, t.name, t.plan, t.logo, m.role,
       (SELECT COUNT(*) FROM products WHERE team_id = t.id) AS product_count,
       (SELECT COUNT(*) FROM locations WHERE team_id = t.id) AS location_count,
       (SELECT COUNT(*) FROM memberships WHERE team_id = t.id) AS member_count
@@ -369,9 +371,23 @@ route('DELETE', '/api/invites/:id', ({ user, params }) => {
 const T = (method, p, handler, opts) => route(method, '/api/t/:tid' + p, handler, { team: true, ...opts });
 
 const COMPANY_KEYS = ['name', 'biz_no', 'ceo', 'phone', 'email', 'address'];
+const SETTING_DEFAULTS = { timezone: 'Asia/Seoul', currency: 'KRW', decimals: 'auto', display: 'all', import_key: 'barcode', gs1: false };
+const SETTING_RULES = {
+  timezone: (v) => { try { new Intl.DateTimeFormat('en', { timeZone: String(v) }); return String(v); } catch { return null; } },
+  currency: (v) => (['KRW', 'USD', 'JPY', 'CNY', 'EUR', 'VND', 'THB'].includes(v) ? v : null),
+  decimals: (v) => (['auto', '0', '1', '2', '3'].includes(String(v)) ? String(v) : null),
+  display: (v) => (['all', 'attrs', 'price', 'none'].includes(v) ? v : null),
+  import_key: (v) => (['barcode', 'sku', 'name'].includes(v) ? v : null),
+  gs1: (v) => !!v,
+};
+function teamSettings(t) {
+  let s = {}; try { s = JSON.parse(t.settings || '{}'); } catch {}
+  return { ...SETTING_DEFAULTS, ...s };
+}
 T('GET', '', (ctx) => {
   const t = one('SELECT * FROM teams WHERE id = ?', ctx.teamId);
   let company = {}; try { company = JSON.parse(t.company || '{}'); } catch {}
+  t.settings = teamSettings(t);
   const usage = {
     products: one('SELECT COUNT(*) AS c FROM products WHERE team_id = ?', ctx.teamId).c,
     members: one('SELECT COUNT(*) AS c FROM memberships WHERE team_id = ?', ctx.teamId).c,
@@ -388,6 +404,17 @@ T('PUT', '', (ctx) => {
     run('UPDATE teams SET name = ? WHERE id = ?', name, ctx.teamId);
   }
   if (b.memo !== undefined) run('UPDATE teams SET memo = ? WHERE id = ?', str(b.memo, 1000), ctx.teamId);
+  if (b.logo !== undefined) run('UPDATE teams SET logo = ? WHERE id = ?', String(b.logo || '').slice(0, 300000), ctx.teamId);
+  if (b.settings) {
+    const cur = teamSettings(one('SELECT settings FROM teams WHERE id = ?', ctx.teamId));
+    for (const [k, rule] of Object.entries(SETTING_RULES)) {
+      if (b.settings[k] === undefined) continue;
+      const v = rule(b.settings[k]);
+      if (v === null) fail(400, `설정 값이 올바르지 않습니다: ${k}`);
+      cur[k] = v;
+    }
+    run('UPDATE teams SET settings = ? WHERE id = ?', JSON.stringify(cur), ctx.teamId);
+  }
   if (b.company) run('UPDATE teams SET company = ? WHERE id = ?',
     JSON.stringify(Object.fromEntries(COMPANY_KEYS.map((k) => [k, str(b.company[k], 200)]))), ctx.teamId);
   return { ok: true };
@@ -597,11 +624,15 @@ T('POST', '/products', (ctx) => {
 T('POST', '/products/import', (ctx) => {
   const rows = Array.isArray(ctx.body.rows) ? ctx.body.rows : [];
   if (!rows.length) fail(400, '가져올 데이터가 없습니다.');
+  const key = teamSettings(one('SELECT settings FROM teams WHERE id = ?', ctx.teamId)).import_key;
   let created = 0, updated = 0;
   tx(() => {
     for (const row of rows) {
       if (!str(row.name)) continue;
-      const ex = row.sku ? one('SELECT * FROM products WHERE team_id = ? AND sku = ?', ctx.teamId, str(row.sku, 100)) : null;
+      const col = { barcode: 'barcode', sku: 'sku', name: 'name' }[key];
+      const val = str(row[col], 200);
+      let ex = val ? one(`SELECT * FROM products WHERE team_id = ? AND ${col} = ?`, ctx.teamId, val) : null;
+      if (!ex && row.sku) ex = one('SELECT * FROM products WHERE team_id = ? AND sku = ?', ctx.teamId, str(row.sku, 100));
       if (ex) {
         const f = productFields(row, ex, ctx.teamId);
         run(`UPDATE products SET name=?, barcode=?, cost=?, price=?, brand=?, category=?, safety_stock=?, memo=?, attrs=? WHERE id=?`,

@@ -5,11 +5,26 @@
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const won = (n) => '₩' + Math.round(Number(n) || 0).toLocaleString('ko-KR');
+const teamSet = () => (typeof S !== 'undefined' && S.team && S.team.settings) || {};
+function won(n) {
+  const st = teamSet(), cur = (typeof CURRENCIES !== 'undefined' && CURRENCIES[st.currency]) || ['₩', 0];
+  const dec = st.decimals && st.decimals !== 'auto' ? +st.decimals : cur[1];
+  return cur[0] + (Number(n) || 0).toLocaleString('ko-KR', { minimumFractionDigits: dec, maximumFractionDigits: dec });
+}
 const fmtNum = (n) => (Number(n) || 0).toLocaleString('ko-KR');
 const pad = (n) => String(n).padStart(2, '0');
-const fmtDate = (iso) => { const d = new Date(iso); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
-const fmtTime = (iso) => { const d = new Date(iso); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+// 팀 시간대 기준 날짜/시각 표시
+const _dtf = {};
+function tzParts(iso) {
+  const tz = teamSet().timezone;
+  const d = new Date(iso);
+  if (!tz) return { y: d.getFullYear(), m: pad(d.getMonth() + 1), d: pad(d.getDate()), h: pad(d.getHours()), mi: pad(d.getMinutes()) };
+  const f = (_dtf[tz] ||= new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }));
+  const o = Object.fromEntries(f.formatToParts(d).map((x) => [x.type, x.value]));
+  return { y: o.year, m: o.month, d: o.day, h: o.hour, mi: o.minute };
+}
+const fmtDate = (iso) => { const p = tzParts(iso); return `${p.y}-${p.m}-${p.d}`; };
+const fmtTime = (iso) => { const p = tzParts(iso); return `${p.h}:${p.mi}`; };
 const fmtDT = (iso) => `${fmtDate(iso)} ${fmtTime(iso)}`;
 const toLocalInput = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const debounce = (fn, ms = 200) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
@@ -339,7 +354,7 @@ async function renderTeams() {
         <div class="t-meta">${esc(i.invited_by_name || '팀')}님이 초대했습니다.</div></div>
         <button class="btn btn-sm" data-decline="${i.id}">거절</button><button class="btn btn-sm btn-primary" data-accept="${i.id}">수락</button></div>`).join('')}
       <div class="section-label">내 팀</div>` : ''}
-    ${teams.map((t) => `<div class="team-card" data-team="${t.id}"><div class="team-icon">${BOLT}</div>
+    ${teams.map((t) => `<div class="team-card" data-team="${t.id}"><div class="team-icon">${t.logo ? `<img src="${t.logo}">` : BOLT}</div>
       <div style="flex:1;min-width:0"><div class="t-name">${esc(t.name)} <span class="badge">${esc(t.plan)}</span></div>
       <div class="t-meta">품목 ${t.product_count} • 위치 ${t.location_count} • 멤버 ${t.member_count}</div></div></div>`).join('')}
     ${!teams.length && !invites.length ? `<div class="empty">${icon('box')}<div>아직 소속된 팀이 없습니다.<br>새 팀을 만들거나 팀 관리자에게 <b>${esc(user.email)}</b>로 초대를 요청하세요.</div></div>` : ''}
@@ -398,7 +413,7 @@ function renderShell(page) {
   const bottom = [['inventory', '재고', 'list'], ['in', '입고', 'in'], ['out', '출고', 'out'], ['history', '히스토리', 'history']];
   view().innerHTML = `<div class="app ${S.collapsed ? 'collapsed' : ''}">
     <aside class="sidebar">
-      <div class="team-switch" id="team-switch"><svg class="bolt" viewBox="0 0 24 24"><path d="M13 2L4.5 13.5H11L10 22l8.5-11.5H12L13 2z"/></svg>
+      <div class="team-switch" id="team-switch">${S.team.logo ? `<img class="team-logo" src="${S.team.logo}">` : '<svg class="bolt" viewBox="0 0 24 24"><path d="M13 2L4.5 13.5H11L10 22l8.5-11.5H12L13 2z"/></svg>'}
         <span class="name">${esc(S.team.name)}</span>${icon('updown', 'updown')}</div>
       <nav class="nav">${navHTML}</nav>
       <div class="sidebar-foot">${avatarHTML(S.me.user, 'id="me-btn"')}<div class="who"><div><b>${esc(S.me.user.name)}</b></div><div class="muted">${ROLE_LABEL[S.team.role]}</div></div></div>
@@ -529,7 +544,7 @@ function pageProductForm(el) {
   const back = () => { const b = S.pf?.back; S.pf = null; location.hash = b && !b.endsWith('/product') ? b : `#/t/${S.teamId}/inventory`; };
   $('#pf-sku', el).onclick = () => { v.sku = genSku(); $('[data-k=sku]', el).value = v.sku; };
   $('#pf-bc', el).onclick = () => { v.barcode = genBarcode(); $('[data-k=barcode]', el).value = v.barcode; };
-  $('#pf-scan', el).onclick = () => scanModal((code) => { v.barcode = code; $('[data-k=barcode]', el).value = code; }, { once: true });
+  $('#pf-scan', el).onclick = () => scanModal((code) => { v.barcode = scanValue(code); $('[data-k=barcode]', el).value = v.barcode; }, { once: true });
   $('#pf-photo', el).onclick = async (e) => {
     if (e.target.closest('#pf-img-x')) { v.image = ''; return pageProductForm(el); }
     const f = await pickFile('image/*'); if (!f) return;
@@ -572,6 +587,19 @@ function resizeImage(file, max) {
 }
 
 // ---------------- barcode scan ----------------
+function gs1Gtin(code) {
+  const c = String(code).replace(/\u001d/g, '').trim();
+  let m = /\(01\)(\d{14})/.exec(c) || /^\]?[A-Za-z0-9]{0,2}01(\d{14})/.exec(c.replace(/^\][A-Za-z]\d/, ''));
+  return m ? m[1] : null;
+}
+function scanValue(code) { // GS1 사용 시 GTIN(앞자리 0 제외 = EAN-13)으로 변환
+  const g = teamSet().gs1 ? gs1Gtin(code) : null;
+  return g ? g.replace(/^0/, '') : String(code).trim();
+}
+function findByCode(code) {
+  const raw = String(code).trim(), v = scanValue(raw);
+  return S.products.find((x) => (x.barcode && (x.barcode === raw || x.barcode === v || x.barcode === '0' + v)) || x.sku === raw);
+}
 function scanModal(onCode, { once = false } = {}) {
   let stream, timer, last = '', lastAt = 0;
   const supported = 'BarcodeDetector' in window && navigator.mediaDevices?.getUserMedia;
@@ -695,7 +723,7 @@ function pageTx(el, type) {
       } else if (e.key === 'Enter') {
         e.preventDefault();
         const v = inp.value.trim();
-        const exact = S.products.find((p) => p.barcode === v || p.sku === v);
+        const exact = findByCode(v);
         if (exact) return pick(exact);
         if (results[hl]) pick(results[hl]);
       } else if (e.key === 'Escape') drop.classList.add('hidden');
@@ -734,7 +762,7 @@ function pageTx(el, type) {
   $('#save-draft', el).onclick = () => { localStorage.setItem(`sb_draft_${S.teamId}_${type}`, JSON.stringify(d)); toast('임시 저장했습니다.'); };
   $('#batch', el).onclick = () => batchSelectModal((ids) => { ids.forEach((id) => { if (!d.items.some((i) => i.product_id === id)) addProduct(prodById(id)); }); drawItems(); });
   $('#scan', el).onclick = () => scanModal((code) => {
-    const p = S.products.find((x) => x.barcode === code || x.sku === code);
+    const p = findByCode(code);
     if (!p) return toast(`등록되지 않은 바코드: ${code}`, true);
     addProduct(p); drawItems(); toast(`${p.name} 추가`);
   });
@@ -744,9 +772,12 @@ function pageTx(el, type) {
       const rows = await readSheet(f);
       let ok = 0; const miss = [];
       for (const r of rows) {
-        const key = pickVal(r, 'SKU', '바코드', 'barcode', '제품명', 'name');
+        const ik = teamSet().import_key || 'barcode';
+        const prefer = { barcode: ['바코드', 'barcode'], sku: ['SKU', 'sku'], name: ['제품명', 'name'] }[ik];
+        const key = pickVal(r, ...prefer) || pickVal(r, 'SKU', '바코드', 'barcode', '제품명', 'name');
         const qty = Math.trunc(+pickVal(r, '수량', 'qty', 'quantity', type === 'adjust' ? '조정 수량' : `${T.label} 수량`));
-        const p = S.products.find((x) => x.sku === key || (x.barcode && x.barcode === key) || x.name === key);
+        const field = { barcode: 'barcode', sku: 'sku', name: 'name' }[ik];
+        const p = S.products.find((x) => x[field] && x[field] === key) || findByCode(key) || S.products.find((x) => x.name === key);
         if (!p || !Number.isFinite(qty)) { if (key) miss.push(key); continue; }
         const ex = d.items.find((i) => i.product_id === p.id);
         if (ex) ex.qty = qty; else d.items.push({ product_id: p.id, qty });
@@ -958,7 +989,8 @@ function attrList() {
     ...(S.attributes || []).map((a) => ({ key: 'a' + a.id, id: a.id, name: a.name }))];
 }
 const attrVal = (p, a) => (a.builtin ? p[a.key] : p.attrs?.[a.id]) || '';
-const productSub = (p) => [won(p.cost), won(p.price), ...attrList().map((a) => attrVal(p, a)).filter(Boolean)].join(' / ');
+const productSub = (p) => { const d = teamSet().display || 'all'; if (d === 'none') return '';
+  return [...(d === 'all' || d === 'price' ? [won(p.cost), won(p.price)] : []), ...(d === 'all' || d === 'attrs' ? attrList().map((a) => attrVal(p, a)).filter(Boolean) : [])].join(' / '); };
 const matchProduct = (p, qy) => !qy || [p.name, p.sku, p.barcode, p.brand, p.category, p.memo, ...Object.values(p.attrs || {})]
   .some((v) => String(v || '').toLowerCase().includes(qy));
 async function refreshAttributes() { S.attributes = await tapi('GET', '/attributes'); }
@@ -1042,7 +1074,7 @@ function pageInventory(el) {
   $('#iv-sort', el).onclick = (e) => { e.stopPropagation(); popMenu(e.currentTarget, Object.entries(SORTS).map(([k, v]) => ({ label: v, active: V.sort === k, onClick: () => { V.sort = k; pageInventory(el); } }))); };
   $('#add-p', el).onclick = () => productModal(null, () => pageInventory(el));
   $('#iv-scan', el).onclick = () => scanModal((code) => {
-    const p = S.products.find((x) => x.barcode === code || x.sku === code);
+    const p = findByCode(code);
     if (!p) return toast(`등록되지 않은 바코드: ${code}`, true);
     if (isMobile()) productDrawer(p.id); else { V.q = ''; V.sel = p.id; pageInventory(el); $(`.inv-row[data-id="${p.id}"]`, el)?.scrollIntoView({ block: 'center' }); }
   }, { once: true });
@@ -1276,7 +1308,7 @@ function productQuickEdit(p, after) {
       const setVal = (k, x) => { v[k] = x; $(`[data-k=${k}]`, m).value = x; };
       $('#qe-sku', m).onclick = () => setVal('sku', genSku());
       $('#qe-bc', m).onclick = () => setVal('barcode', genBarcode());
-      $('#qe-scan', m).onclick = () => scanModal((code) => setVal('barcode', code), { once: true });
+      $('#qe-scan', m).onclick = () => scanModal((code) => setVal('barcode', scanValue(code)), { once: true });
       $('#qe-photo', m).onclick = async () => {
         const f = await pickFile('image/*'); if (!f) return;
         v.image = await resizeImage(f, 320); $('#qe-photo', m).innerHTML = `<img src="${v.image}">`;
@@ -1457,32 +1489,73 @@ async function pageSummary(el) {
     ...(F.loc ? { 이동입: r.move_in, 이동출: -r.move_out } : {}), 조정: r.adjust, 기말재고: r.end })));
 }
 // ---------------- 설정 ----------------
-function pageTeam(el) {
-  const t = S.team, c = t.company || {}, owner = can('owner');
+// ---------------- 팀 설정 (섹션별 저장) ----------------
+const TZ_LIST = [['Asia/Seoul', 'GMT+09:00 서울'], ['Asia/Tokyo', 'GMT+09:00 도쿄'], ['Asia/Shanghai', 'GMT+08:00 베이징·상하이'], ['Asia/Ho_Chi_Minh', 'GMT+07:00 호찌민'],
+  ['Asia/Bangkok', 'GMT+07:00 방콕'], ['Asia/Singapore', 'GMT+08:00 싱가포르'], ['Europe/London', 'GMT+00:00 런던'], ['Europe/Paris', 'GMT+01:00 파리'],
+  ['America/New_York', 'GMT−05:00 뉴욕'], ['America/Los_Angeles', 'GMT−08:00 로스앤젤레스'], ['UTC', 'UTC']];
+const CURRENCIES = { KRW: ['₩', 0, 'KRW (₩) — 대한민국 원'], USD: ['$', 2, 'USD ($) — 미국 달러'], JPY: ['¥', 0, 'JPY (¥) — 일본 엔'], CNY: ['¥', 2, 'CNY (¥) — 중국 위안'],
+  EUR: ['€', 2, 'EUR (€) — 유로'], VND: ['₫', 0, 'VND (₫) — 베트남 동'], THB: ['฿', 2, 'THB (฿) — 태국 바트'] };
+async function pageTeam(el) {
+  el.innerHTML = `${pageHead('팀 설정', '설정')}<div class="empty">불러오는 중…</div>`;
+  try { S.team = await tapi('GET', ''); } catch (e) { return errToast(e); } // 항상 최신 사용량
+  const t = S.team, c = t.company || {}, st = t.settings || {}, owner = can('owner');
   const dis = owner ? '' : 'disabled';
-  el.innerHTML = `${pageHead('팀 설정', '설정')}<div class="settings">
-    <section class="set-sec"><h3>사용량</h3><div class="usage"><div><div class="muted">품목 수</div><b>${fmtNum(t.usage.products)}</b></div>
-      <div><div class="muted">멤버 수</div><b>${fmtNum(t.usage.members)}</b></div><div><div class="muted">위치 수</div><b>${fmtNum(t.usage.locations)}</b></div></div></section>
-    <section class="set-sec"><h3>팀 정보</h3>
-      <div class="set-row"><label>팀 이름</label><input class="input" id="t-name" value="${esc(t.name)}" ${dis}></div>
-      <div class="set-row"><label>팀 메모</label><textarea class="input" id="t-memo" rows="3" placeholder="팀에 대한 메모를 간단히 적어주세요." ${dis}>${esc(t.memo || '')}</textarea></div>
-      ${owner ? '<button class="btn btn-primary" id="t-save">저장</button>' : ''}</section>
-    <section class="set-sec"><h3>회사 정보</h3><p class="muted" style="margin:-6px 0 12px;font-size:13px">발주서·거래명세서 등에 사용할 정보입니다.</p>
-      ${[['name', '상호'], ['biz_no', '사업자등록번호'], ['ceo', '대표자'], ['phone', '전화번호'], ['email', '이메일'], ['address', '주소']].map(([k, l]) =>
-        `<div class="set-row"><label>${l}</label><input class="input" data-co="${k}" value="${esc(c[k] || '')}" placeholder="${l}" ${dis}></div>`).join('')}
-      ${owner ? '<button class="btn btn-primary" id="c-save">저장</button>' : ''}</section>
-    <section class="set-sec"><h3>권한 안내</h3><div class="list-row"><b>소유자</b><span class="muted">${ROLE_DESC.owner}</span></div>
-      <div class="list-row"><b>관리자</b><span class="muted">${ROLE_DESC.manager}</span></div><div class="list-row"><b>멤버</b><span class="muted">${ROLE_DESC.member}</span></div></section>
+  let logo = t.logo || '';
+  const opt = (pairs, cur) => pairs.map(([v, l]) => `<option value="${esc(v)}" ${String(cur) === String(v) ? 'selected' : ''}>${esc(l)}</option>`).join('');
+  const save = (id) => (owner ? `<button class="btn btn-primary" id="${id}" disabled>저장</button>` : '');
+  el.innerHTML = `${pageHead('팀 설정', '설정')}<div class="settings ts">
+    <section class="set-sec"><h3>사용량</h3>
+      <table class="usage-tbl"><thead><tr><th>품목 수</th><th>멤버 수</th><th>위치 수</th></tr></thead>
+      <tbody><tr><td>${fmtNum(t.usage.products)}</td><td>${fmtNum(t.usage.members)}</td><td>${fmtNum(t.usage.locations)}</td></tr></tbody></table></section>
+    <section class="set-sec" data-sec="info"><h3>팀 정보</h3>
+      <div class="ts-info"><div class="ts-fields">
+        <div class="set-row"><label>팀 이름</label><input class="input" id="t-name" value="${esc(t.name)}" ${dis}></div>
+        <div class="set-row"><label>팀 메모</label><textarea class="input" id="t-memo" rows="4" placeholder="팀에 대한 메모를 간단히 적어주세요." ${dis}>${esc(t.memo || '')}</textarea></div>
+        <div class="set-row"><label>시간대</label><select class="input" id="t-tz" ${dis}>${opt(TZ_LIST.some(([z]) => z === st.timezone) ? TZ_LIST : [[st.timezone, st.timezone], ...TZ_LIST], st.timezone)}</select></div>
+      </div><div class="ts-logo ${owner ? '' : 'ro'}" id="t-logo" title="팀 로고">${logo ? `<img src="${logo}">` : '<span>📷</span>'}</div></div>
+      ${save('s-info')}</section>
+    <section class="set-sec" data-sec="co"><h3>회사 정보</h3>
+      ${[['name', '상호'], ['biz_no', '등록번호'], ['address', '주소'], ['ceo', '대표자명'], ['phone', '전화번호'], ['email', '이메일']].map(([k, l]) =>
+        `<div class="set-row"><label>${l}</label>${k === 'address' ? `<textarea class="input" data-co="${k}" rows="3" placeholder="${l}" ${dis}>${esc(c[k] || '')}</textarea>`
+          : `<input class="input" data-co="${k}" value="${esc(c[k] || '')}" placeholder="${k === 'email' ? 'business@company.com' : l}" ${dis}>`}</div>`).join('')}
+      ${save('s-co')}</section>
+    <section class="set-sec" data-sec="disp"><h3>표시 설정</h3>
+      <div class="set-row"><label>통화</label><select class="input" id="t-cur" ${dis}>${opt(Object.entries(CURRENCIES).map(([k, v]) => [k, v[2]]), st.currency)}</select></div>
+      <div class="set-row"><label>소수점 자릿수</label><select class="input" id="t-dec" ${dis}>${opt([['auto', '자동 (통화 기준)'], ['0', '0'], ['1', '1'], ['2', '2'], ['3', '3']], st.decimals)}</select></div>
+      <div class="set-row"><label>제품 표시 형식</label><select class="input" id="t-disp" ${dis}>${opt([['all', '가격 + 전체 속성'], ['attrs', '전체 속성'], ['price', '가격'], ['none', '표시 안 함']], st.display)}</select></div>
+      <p class="muted ts-hint">제품 목록·재고 분석 등에서 제품명 아래에 표시되는 정보입니다. 예: <span id="t-disp-ex"></span></p>
+      ${save('s-disp')}</section>
+    <section class="set-sec" data-sec="xl"><h3>엑셀 가져오기</h3>
+      <div class="set-row"><label>제품 식별 방법</label><select class="input" id="t-key" ${dis}>${opt([['barcode', '바코드'], ['sku', 'SKU'], ['name', '제품명']], st.import_key)}</select></div>
+      <p class="muted ts-hint">엑셀로 제품을 가져오거나 입고·출고 엑셀을 불러올 때 이 값으로 기존 제품을 찾습니다. 같은 값이 있으면 새로 만들지 않고 업데이트합니다.</p>
+      ${save('s-xl')}</section>
+    <section class="set-sec" data-sec="scan"><h3>바코드 스캔</h3>
+      <div class="set-row"><label>GS1 GTIN 사용</label><label class="switch"><input type="checkbox" id="t-gs1" ${st.gs1 ? 'checked' : ''} ${dis}><span></span></label></div>
+      <p class="muted ts-hint">켜면 GS1 바코드(예: <code>(01)08801234567890(10)LOT…</code>)를 스캔했을 때 GTIN만 읽어 제품 바코드와 맞춰 봅니다.</p>
+      ${save('s-scan')}</section>
     <section class="set-sec"><h3>데이터 삭제</h3>
       <div class="list-row"><span>팀에서 나갈 수 있으며, 관리자의 초대로 다시 합류할 수 있습니다.</span><button class="btn btn-sm btn-danger" id="t-leave">팀 나가기</button></div>
       ${owner ? '<div class="list-row"><span>팀 정보 및 데이터가 모두 삭제됩니다.</span><button class="btn btn-sm btn-danger" id="t-del">팀 삭제</button></div>' : ''}</section></div>`;
-  const reloadTeam = async () => { S.team = await tapi('GET', ''); await loadMe(); };
-  $('#t-save', el)?.addEventListener('click', async () => {
-    try { await tapi('PUT', '', { name: $('#t-name', el).value, memo: $('#t-memo', el).value }); await reloadTeam(); render(); toast('저장했습니다.'); } catch (e) { errToast(e); }
-  });
-  $('#c-save', el)?.addEventListener('click', async () => {
-    try { await tapi('PUT', '', { company: Object.fromEntries($$('[data-co]', el).map((i) => [i.dataset.co, i.value])) }); await reloadTeam(); toast('저장했습니다.'); } catch (e) { errToast(e); }
-  });
+  // 변경이 있을 때만 저장 버튼 활성화
+  $$('[data-sec]', el).forEach((sec) => { const btn = $('.btn-primary', sec); if (!btn) return;
+    const on = () => { btn.disabled = false; }; sec.addEventListener('input', on); sec.addEventListener('change', on); });
+  const example = () => { const p = S.products[0]; const saveSt = S.team.settings; S.team.settings = { ...saveSt, display: $('#t-disp', el).value, currency: $('#t-cur', el).value, decimals: $('#t-dec', el).value };
+    $('#t-disp-ex', el).textContent = p ? productSub(p) || '(표시 안 함)' : `${won(12500)} / 브랜드 / 카테고리`; S.team.settings = saveSt; };
+  example(); ['#t-disp', '#t-cur', '#t-dec'].forEach((s) => $(s, el).addEventListener('change', example));
+  const put = async (body, btn) => {
+    try { await tapi('PUT', '', body); S.team = await tapi('GET', ''); await loadMe(); btn.disabled = true; toast('저장했습니다.'); return true; } catch (e) { errToast(e); return false; }
+  };
+  if (owner) {
+    $('#t-logo', el).onclick = async (e) => {
+      const f = await pickFile('image/*'); if (!f) return;
+      logo = await resizeImage(f, 200); $('#t-logo', el).innerHTML = `<img src="${logo}">`; $('#s-info', el).disabled = false;
+    };
+    $('#s-info', el).onclick = async (e) => { if (await put({ name: $('#t-name', el).value, memo: $('#t-memo', el).value, logo, settings: { timezone: $('#t-tz', el).value } }, e.currentTarget)) renderShell('team'); };
+    $('#s-co', el).onclick = (e) => put({ company: Object.fromEntries($$('[data-co]', el).map((i) => [i.dataset.co, i.value])) }, e.currentTarget);
+    $('#s-disp', el).onclick = (e) => put({ settings: { currency: $('#t-cur', el).value, decimals: $('#t-dec', el).value, display: $('#t-disp', el).value } }, e.currentTarget);
+    $('#s-xl', el).onclick = (e) => put({ settings: { import_key: $('#t-key', el).value } }, e.currentTarget);
+    $('#s-scan', el).onclick = (e) => put({ settings: { gs1: $('#t-gs1', el).checked } }, e.currentTarget);
+  }
   $('#t-leave', el).onclick = async () => {
     if (!(await confirmBox('이 팀에서 나갈까요?', { ok: '나가기', danger: true }))) return;
     try { await tapi('DELETE', `/members/${S.me.user.id}`); S.teamId = null; go('/teams'); } catch (e) { errToast(e); }

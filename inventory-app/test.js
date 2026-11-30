@@ -85,6 +85,15 @@ server.listen(0, async () => {
     const an = (await call('GET', `/t/${tid}/reports/analysis?from=${new Date(Date.now() - 864e5 * 3).toISOString()}&to=${new Date().toISOString()}`, null, a)).body;
     const ap = an.rows.find((r) => r.id === p2);
     assert.equal(ap.in, 5); assert.equal(ap.current, 5);
+    // team settings + import key
+    await call('PUT', `/t/${tid}`, { settings: { currency: 'USD', import_key: 'name', gs1: true }, logo: 'data:image/png;base64,AAA' }, a);
+    const ts = (await call('GET', `/t/${tid}`, null, a)).body;
+    assert.deepEqual([ts.settings.currency, ts.settings.import_key, ts.settings.gs1, ts.settings.timezone, ts.logo.length > 0], ['USD', 'name', true, 'Asia/Seoul', true]);
+    assert.equal((await call('PUT', `/t/${tid}`, { settings: { timezone: 'Mars/Base' } }, a)).status, 400);
+    const before2 = (await call('GET', `/t/${tid}/products`, null, a)).body.length;
+    const imp2 = (await call('POST', `/t/${tid}/products/import`, { rows: [{ name: 'B1', price: 9999 }] }, a)).body;
+    assert.deepEqual(imp2, { created: 0, updated: 1 });
+    assert.equal((await call('GET', `/t/${tid}`, null, a)).body.usage.products, before2);
     console.log('✓ all API tests passed');
   } catch (e) { console.error('✗', e); process.exitCode = 1; }
   server.close(); fs.rmSync(dir, { recursive: true, force: true });
