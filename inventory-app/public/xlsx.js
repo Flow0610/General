@@ -13,7 +13,7 @@
   function crc32(buf) { let c = 0xffffffff; for (let i = 0; i < buf.length; i++) c = CRC_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; }
   const enc = new TextEncoder();
 
-  function zipStore(files) { // files: [{ name, data: Uint8Array }] — 압축 없이(stored) 저장
+  function zipStore(files, type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet') { // files: [{ name, data: Uint8Array }] — 압축 없이(stored) 저장
     const chunks = [], central = [];
     let offset = 0;
     const u16 = (v) => [v & 0xff, (v >>> 8) & 0xff];
@@ -29,7 +29,7 @@
     }
     const cdSize = central.reduce((a, c) => a + c.length, 0);
     const end = new Uint8Array([...u32(0x06054b50), ...u16(0), ...u16(0), ...u16(files.length), ...u16(files.length), ...u32(cdSize), ...u32(offset), ...u16(0)]);
-    return new Blob([...chunks, ...central, end], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    return new Blob([...chunks, ...central, end], { type });
   }
 
   // ---------- 쓰기 ----------
@@ -158,5 +158,5 @@
     return body.map((r) => Object.fromEntries(keys.map((k, i) => [k, String(r[i] ?? '').trim()]).filter(([k]) => k)));
   }
 
-  window.SimpleXlsx = { writeXlsx, readXlsx };
+  window.SimpleXlsx = { writeXlsx, readXlsx, zip: zipStore };
 })();

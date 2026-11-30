@@ -576,6 +576,45 @@ T('PUT', '/products/:id', (ctx) => {
     f.name, f.sku, f.barcode, f.cost, f.price, f.brand, f.category, f.safety_stock, f.memo, f.image, f.attrs, ex.id);
   return { ok: true };
 });
+// 선택한 제품 일괄 수정: { ids, field, value }
+function ean13(base12) {
+  let sum = 0; for (let i = 0; i < 12; i++) sum += +base12[i] * (i % 2 ? 3 : 1);
+  return base12 + ((10 - (sum % 10)) % 10);
+}
+T('POST', '/products/bulk', (ctx) => {
+  const ids = [...new Set((ctx.body.ids || []).map(int))];
+  const field = String(ctx.body.field || '');
+  const value = ctx.body.value;
+  if (!ids.length) fail(400, '제품을 선택하세요.');
+  const products = ids.map((id) => one('SELECT * FROM products WHERE id = ? AND team_id = ?', id, ctx.teamId)).filter(Boolean);
+  if (products.length !== ids.length) fail(400, '존재하지 않는 제품이 포함되어 있습니다.');
+  const simple = { name: (v) => { const t = str(v, 200); if (!t) fail(400, '이름을 입력하세요.'); return t; },
+    cost: num, price: num, safety_stock: int, brand: (v) => str(v, 100), category: (v) => str(v, 100), memo: (v) => str(v, 2000),
+    image: (v) => String(v ?? '').slice(0, 400000) };
+  tx(() => {
+    if (simple[field]) {
+      const v = simple[field](value);
+      for (const p of products) run(`UPDATE products SET ${field} = ? WHERE id = ?`, v, p.id);
+    } else if (field === 'barcode_auto') {
+      let seq = Date.now() % 1e10;
+      for (const p of products) {
+        let code;
+        do { code = ean13('20' + String(seq++).padStart(10, '0').slice(-10)); } while (one('SELECT id FROM products WHERE team_id = ? AND barcode = ?', ctx.teamId, code));
+        run('UPDATE products SET barcode = ? WHERE id = ?', code, p.id);
+      }
+    } else if (/^attr:\d+$/.test(field)) {
+      const aid = field.slice(5);
+      if (!one('SELECT id FROM attributes WHERE id = ? AND team_id = ?', int(aid), ctx.teamId)) fail(400, '속성을 찾을 수 없습니다.');
+      for (const p of products) {
+        const a = JSON.parse(p.attrs || '{}');
+        const v = str(value, 200);
+        if (v) a[aid] = v; else delete a[aid];
+        run('UPDATE products SET attrs = ? WHERE id = ?', JSON.stringify(a), p.id);
+      }
+    } else fail(400, '수정할 항목이 올바르지 않습니다.');
+  });
+  return { updated: products.length };
+});
 T('POST', '/products/delete', (ctx) => {
   requireRole(ctx, 'manager');
   const ids = (ctx.body.ids || []).map(int);

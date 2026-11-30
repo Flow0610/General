@@ -62,6 +62,14 @@ server.listen(0, async () => {
     assert.deepEqual(pp.attrs, {});
     await call('PUT', `/t/${tid}`, { company: { name: '와이제이', biz_no: '123' } }, a);
     assert.equal((await call('GET', `/t/${tid}`, null, a)).body.company.name, '와이제이');
+    // bulk edit
+    const b1 = (await call('POST', `/t/${tid}/products`, { name: 'B1' }, a)).body.id;
+    const b2 = (await call('POST', `/t/${tid}/products`, { name: 'B2' }, a)).body.id;
+    await call('POST', `/t/${tid}/products/bulk`, { ids: [b1, b2], field: 'price', value: 4500 }, a);
+    await call('POST', `/t/${tid}/products/bulk`, { ids: [b1, b2], field: 'barcode_auto' }, a);
+    const bl = (await call('GET', `/t/${tid}/products`, null, a)).body.filter((x) => x.id === b1 || x.id === b2);
+    assert.ok(bl.every((x) => x.price === 4500 && /^\d{13}$/.test(x.barcode)) && bl[0].barcode !== bl[1].barcode);
+    assert.equal((await call('POST', `/t/${tid}/products/bulk`, { ids: [b1], field: 'sku; DROP', value: 1 }, a)).status, 400);
     console.log('✓ all API tests passed');
   } catch (e) { console.error('✗', e); process.exitCode = 1; }
   server.close(); fs.rmSync(dir, { recursive: true, force: true });
