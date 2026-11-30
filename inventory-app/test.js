@@ -1,0 +1,51 @@
+// API 통합 테스트: node test.js (임시 DB 사용)
+'use strict';
+const os = require('node:os'), path = require('node:path'), fs = require('node:fs'), assert = require('node:assert');
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-'));
+process.env.DB_FILE = path.join(dir, 't.db');
+const { server } = require('./server');
+server.listen(0, async () => {
+  const base = `http://127.0.0.1:${server.address().port}/api`;
+  const call = async (m, p, b, tok) => {
+    const r = await fetch(base + p, { method: m, headers: { 'Content-Type': 'application/json', ...(tok ? { Authorization: 'Bearer ' + tok } : {}) }, body: b && JSON.stringify(b) });
+    return { status: r.status, body: await r.json() };
+  };
+  try {
+    const a = (await call('POST', '/auth/signup', { email: 'A@x.com', name: 'A', password: 'secret1' })).body.token;
+    assert.equal((await call('POST', '/auth/signup', { email: 'a@x.com', name: 'A', password: 'secret1' })).status, 409);
+    assert.equal((await call('POST', '/auth/login', { email: 'a@x.com', password: 'wrong!' })).status, 401);
+    const { id: tid } = (await call('POST', '/teams', { name: '팀' }, a)).body;
+    const loc1 = (await call('GET', `/t/${tid}/locations`, null, a)).body[0].id;
+    const loc2 = (await call('POST', `/t/${tid}/locations`, { name: '2창고' }, a)).body.id;
+    const pid = (await call('POST', `/t/${tid}/products`, { name: '상품1', barcode: '111' }, a)).body.id;
+    // in 10, out 3, move 2, adjust to 4
+    assert.equal((await call('POST', `/t/${tid}/transactions`, { type: 'in', location_id: loc1, items: [{ product_id: pid, qty: 10 }] }, a)).status, 200);
+    assert.equal((await call('POST', `/t/${tid}/transactions`, { type: 'out', location_id: loc1, items: [{ product_id: pid, qty: 30 }] }, a)).status, 400);
+    await call('POST', `/t/${tid}/transactions`, { type: 'out', location_id: loc1, items: [{ product_id: pid, qty: 3 }] }, a);
+    const mv = (await call('POST', `/t/${tid}/transactions`, { type: 'move', location_id: loc1, to_location_id: loc2, items: [{ product_id: pid, qty: 2 }] }, a)).body;
+    await call('POST', `/t/${tid}/transactions`, { type: 'adjust', location_id: loc1, items: [{ product_id: pid, qty: 4 }] }, a);
+    let p = (await call('GET', `/t/${tid}/products/${pid}`, null, a)).body;
+    assert.deepEqual([p.stock[loc1], p.stock[loc2], p.total], [4, 2, 6]);
+    // delete move → reverts
+    await call('DELETE', `/t/${tid}/transactions/${mv.id}`, null, a);
+    p = (await call('GET', `/t/${tid}/products/${pid}`, null, a)).body;
+    assert.deepEqual([p.stock[loc1], p.stock[loc2]], [6, 0]);
+    // team: invite B, B accepts, B (member) cannot delete tx, outsider blocked
+    await call('POST', `/t/${tid}/members`, { email: 'b@x.com' }, a);
+    const b = (await call('POST', '/auth/signup', { email: 'b@x.com', name: 'B', password: 'secret1' })).body.token;
+    assert.equal((await call('GET', `/t/${tid}/products`, null, b)).status, 403);
+    const me = (await call('GET', '/me', null, b)).body;
+    assert.equal(me.invites.length, 1);
+    await call('POST', `/invites/${me.invites[0].id}/accept`, null, b);
+    assert.equal((await call('GET', `/t/${tid}/products`, null, b)).status, 200);
+    assert.equal((await call('POST', `/t/${tid}/transactions`, { type: 'out', location_id: loc1, items: [{ product_id: pid, qty: 1 }] }, b)).status, 200);
+    const hist = (await call('GET', `/t/${tid}/transactions`, null, a)).body;
+    assert.equal(hist[0].user_name, 'B');
+    assert.equal((await call('DELETE', `/t/${tid}/transactions/${hist[0].id}`, null, b)).status, 403);
+    assert.equal((await call('GET', `/t/${tid}/analytics`, null, a)).status, 200);
+    const imp = (await call('POST', `/t/${tid}/products/import`, { rows: [{ name: 'X', sku: 'S1' }, { name: 'Y' }] }, a)).body;
+    assert.deepEqual(imp, { created: 2, updated: 0 });
+    console.log('✓ all API tests passed');
+  } catch (e) { console.error('✗', e); process.exitCode = 1; }
+  server.close(); fs.rmSync(dir, { recursive: true, force: true });
+});

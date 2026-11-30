@@ -1,0 +1,12 @@
+{
+  "name": "StockBox 팀 재고 관리",
+  "short_name": "StockBox",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#4b5cfa",
+  "lang": "ko",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

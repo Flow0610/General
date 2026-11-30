@@ -1,0 +1,13 @@
+{
+  "name": "stockbox",
+  "version": "1.0.0",
+  "private": true,
+  "description": "팀 재고 관리 웹/모바일 앱 (이메일 로그인, 팀 멤버 협업)",
+  "main": "server.js",
+  "engines": { "node": ">=22.5" },
+  "scripts": {
+    "start": "node server.js",
+    "seed": "node seed.js",
+    "test": "node test.js"
+  }
+}
