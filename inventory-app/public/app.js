@@ -223,7 +223,8 @@ async function exportSheet(name, rows) {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
     a.download = `${name}_${fmtDate(new Date())}.csv`;
-    a.click();
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
   }
 }
 function pickFile(accept = '.xlsx,.xls,.csv') {
