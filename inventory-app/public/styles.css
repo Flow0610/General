@@ -416,3 +416,48 @@ table.tbl { width: 100%; border-collapse: separate; border-spacing: 0; min-width
   .set-row label { padding-top: 0; }
   .pager { flex-wrap: wrap; }
 }
+
+/* ---------- 제품 추가/편집 화면 ---------- */
+.pf { max-width: 860px; }
+.pf .page-head h1 { font-size: 22px; }
+.pf-sec { margin-bottom: 36px; }
+.pf-sec h2 { display: flex; align-items: center; gap: 6px; font-size: 16px; margin: 0 0 20px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+.pf-sec h2 .spacer { flex: 1; }
+.pf-sec h2 .help { width: 15px; height: 15px; color: #2fb68a; }
+.pf-edit-attr { font-size: 13px; font-weight: 500; }
+.pf-top { display: flex; gap: 24px; align-items: flex-start; }
+.pf-fields { flex: 1; min-width: 0; }
+.pf-row { display: grid; grid-template-columns: 110px 1fr; gap: 12px; align-items: start; margin-bottom: 9px; }
+.pf-row > label { padding-top: 9px; display: flex; align-items: center; gap: 4px; }
+.pf-row > label .help { width: 14px; height: 14px; color: #2fb68a; }
+.pf-inline { display: flex; gap: 8px; }
+.pf-inline .input { flex: 1; min-width: 0; }
+.btn-green { background: #2fb344; border-color: #2fb344; color: #fff; font-weight: 600; }
+.btn-green:hover { background: #27a03b; }
+.pf-photo { width: 74px; height: 74px; flex: none; border: 1px solid var(--line); border-radius: 10px; background: var(--line-2); display: grid; place-items: center; cursor: pointer; position: relative; overflow: hidden; }
+.pf-photo .cam { font-size: 22px; filter: grayscale(1); }
+.pf-photo img { width: 100%; height: 100%; object-fit: cover; }
+.pf-photo-x { position: absolute; top: 3px; right: 3px; width: 22px; height: 22px; border-radius: 50%; border: 0; background: rgba(0,0,0,.55); color: #fff; display: grid; place-items: center; cursor: pointer; padding: 0; }
+.pf-photo-x svg { width: 12px; height: 12px; }
+.pf-money { position: relative; }
+.pf-money span { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--text-2); }
+.pf-money .input { padding-left: 28px; }
+.pf-table { width: 100%; border-collapse: collapse; }
+.pf-table th { text-align: left; font-weight: 500; padding: 0 8px 10px; border-bottom: 1px solid var(--line); }
+.pf-table td { padding: 8px; border-bottom: 1px solid var(--line-2); }
+.pf-table td svg.i { width: 15px; height: 15px; color: #f5a524; vertical-align: -2px; }
+.pf-table .qty-input { width: 160px; text-align: right; }
+.pf-table .x-btn { border: 0; background: none; color: var(--text-3); cursor: pointer; padding: 4px; }
+.pf-loc-add { max-width: 400px; color: var(--text-2); }
+.pf-actions { display: flex; gap: 8px; padding: 8px 0 40px; }
+.pf-actions .spacer { flex: 1; }
+@media (min-width: 901px) { .pf-photo { width: 74px; height: 74px; } }
+@media (max-width: 900px) {
+  .pf-top { flex-direction: column-reverse; }
+  .pf-row { grid-template-columns: 1fr; gap: 4px; }
+  .pf-row > label { padding-top: 0; }
+  .pf-inline .btn-green { padding: 0 10px; }
+  .pf-table .qty-input { width: 100%; }
+  .pf-actions { position: sticky; bottom: 70px; background: #fff; padding: 10px 0; }
+  .pf-actions .btn { flex: 1; }
+}

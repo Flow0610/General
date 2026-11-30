@@ -408,11 +408,11 @@ const NAV = [
 ];
 const PAGE_TITLES = { inventory: '제품 목록', in: '입고', out: '출고', move: '이동', adjust: '조정', history: '히스토리', labels: '바코드 인쇄',
   analytics: '재고 분석', summary: '입출고 요약', past: '과거 수량 조회', lowstock: '재고 부족 알림', products: '제품', locations: '위치', attributes: '속성',
-  partners: '거래처', team: '팀 설정', members: '멤버 설정' };
+  partners: '거래처', team: '팀 설정', members: '멤버 설정', product: '제품' };
 
 function renderShell(page) {
   const navHTML = NAV.map((n) => {
-    if (!n.group) return `<a class="nav-item ${page === n.id ? 'active' : ''}" href="#/t/${S.teamId}/${n.id}">${icon(n.icon)}${n.label}</a>`;
+    if (!n.group) return `<a class="nav-item ${page === n.id || (page === 'product' && n.id === 'inventory') ? 'active' : ''}" href="#/t/${S.teamId}/${n.id}">${icon(n.icon)}${n.label}</a>`;
     const open = S.openGroups.has(n.group) || n.children.some((c) => c.id === page);
     return `<div class="nav-group ${open ? 'open' : ''}" data-group="${n.group}">
       <div class="nav-item" data-toggle>${icon(n.icon)}${n.label}${icon('caret', 'caret')}</div>
@@ -452,7 +452,7 @@ function renderShell(page) {
     ]);
   };
   const pages = { inventory: pageInventory, in: pageTx, out: pageTx, move: pageTx, adjust: pageTx, history: pageHistory, labels: pageLabels,
-    analytics: pageAnalytics, lowstock: pageLowStock, summary: pageSummary, past: pagePast, attributes: pageAttributes, products: pageProducts, locations: pageLocations, partners: pagePartners, team: pageTeam, members: pageMembers };
+    analytics: pageAnalytics, lowstock: pageLowStock, summary: pageSummary, past: pagePast, attributes: pageAttributes, product: pageProductForm, products: pageProducts, locations: pageLocations, partners: pagePartners, team: pageTeam, members: pageMembers };
   (pages[page] || pageInventory)($('#page'), page);
 }
 const pageHead = (title, crumb = '', right = '') =>
@@ -490,69 +490,96 @@ async function productDrawer(id) {
   });
 }
 
-// ---------------- product create/edit ----------------
+// ---------------- 제품 추가 / 편집 (전체 화면) ----------------
+const genSku = () => 'SKU-' + Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => 'ABCDEFGHJKLMNPQRSTUVWXYZ0123456789'[b % 34]).join('');
+function genBarcode() {
+  const base = '20' + String(Date.now()).slice(-10);
+  let sum = 0; for (let i = 0; i < 12; i++) sum += +base[i] * (i % 2 ? 3 : 1);
+  return base + ((10 - (sum % 10)) % 10);
+}
+function blankProduct() {
+  return { name: '', sku: genSku(), barcode: '', cost: '', price: '', brand: '', category: '', attrs: {}, safety_stock: '', memo: '', image: '', initial: [] };
+}
 function productModal(p, after) {
-  const isNew = !p;
-  p = p || { name: '', sku: '', barcode: '', cost: 0, price: 0, brand: '', category: '', safety_stock: 0, memo: '', image: '' };
-  let image = p.image || '';
-  const brands = [...new Set(S.products.map((x) => x.brand).filter(Boolean))];
-  const cats = [...new Set(S.products.map((x) => x.category).filter(Boolean))];
-  modal({
-    title: isNew ? '제품 추가' : '제품 편집', wide: true,
-    body: `<div style="display:flex;gap:20px;flex-wrap:wrap">
-      <div><div class="img-drop" id="img-drop">${image ? `<img src="${image}">` : icon('plus')}</div>
-        ${image ? '<button class="link" style="font-size:12px;margin-top:6px" id="img-rm">사진 삭제</button>' : '<div class="muted" style="font-size:12px;margin-top:6px">사진 추가</div>'}</div>
-      <div style="flex:1;min-width:260px">
-        <div class="field"><label class="req">제품명</label><input class="input" name="name" value="${esc(p.name)}"></div>
-        <div class="grid-2">
-          <div class="field"><label>SKU</label><input class="input" name="sku" value="${esc(p.sku)}" placeholder="비워두면 자동 생성"></div>
-          <div class="field"><label>바코드</label><div style="display:flex;gap:6px"><input class="input" name="barcode" value="${esc(p.barcode)}"><button class="btn" type="button" id="gen-bc" title="자동 생성">자동</button></div></div>
-          <div class="field"><label>구매가</label><input class="input" name="cost" type="number" min="0" value="${p.cost}"></div>
-          <div class="field"><label>판매가</label><input class="input" name="price" type="number" min="0" value="${p.price}"></div>
-          <div class="field"><label>브랜드</label><input class="input" name="brand" list="dl-brand" value="${esc(p.brand)}"></div>
-          <div class="field"><label>카테고리</label><input class="input" name="category" list="dl-cat" value="${esc(p.category)}"></div>
-          ${(S.attributes || []).map((a) => `<div class="field"><label>${esc(a.name)}</label><input class="input" data-attr="${a.id}" list="dl-at${a.id}" value="${esc(p.attrs?.[a.id] || '')}">
-            <datalist id="dl-at${a.id}">${[...new Set(S.products.map((x) => x.attrs?.[a.id]).filter(Boolean))].map((v) => `<option value="${esc(v)}">`).join('')}</datalist></div>`).join('')}
-          <div class="field"><label>안전재고</label><input class="input" name="safety_stock" type="number" min="0" value="${p.safety_stock}"></div>
-        </div>
-        ${isNew ? `<div class="grid-2"><div class="field"><label>초기 재고 위치</label><select class="input" name="initial_location_id">${S.locations.map((l) => `<option value="${l.id}">${esc(l.name)}</option>`).join('')}</select></div>
-          <div class="field"><label>초기 재고 수량</label><input class="input" name="initial_qty" type="number" min="0" value="0"></div></div>` : ''}
-        <div class="field"><label>메모</label><textarea class="input" name="memo" rows="3">${esc(p.memo)}</textarea></div>
-      </div></div>
-      <datalist id="dl-brand">${brands.map((b) => `<option value="${esc(b)}">`).join('')}</datalist>
-      <datalist id="dl-cat">${cats.map((b) => `<option value="${esc(b)}">`).join('')}</datalist>`,
-    foot: `${!isNew && can('manager') ? `<button class="btn btn-danger" id="p-del">${icon('trash')} 삭제</button><div style="flex:1"></div>` : ''}
-      <button class="btn" data-close>취소</button><button class="btn btn-primary" id="p-save">${isNew ? '추가' : '저장'}</button>`,
-    onMount: (m, close) => {
-      const drawImg = () => {
-        $('#img-drop', m).innerHTML = image ? `<img src="${image}">` : icon('plus');
-      };
-      $('#img-drop', m).onclick = async () => {
-        const f = await pickFile('image/*'); if (!f) return;
-        image = await resizeImage(f, 240); drawImg();
-      };
-      $('#img-rm', m)?.addEventListener('click', () => { image = ''; drawImg(); });
-      $('#gen-bc', m).onclick = () => {
-        const base = '20' + String(Date.now()).slice(-10);
-        let sum = 0; for (let i = 0; i < 12; i++) sum += +base[i] * (i % 2 ? 3 : 1);
-        $('[name=barcode]', m).value = base + ((10 - (sum % 10)) % 10);
-      };
-      $('[name=name]', m).focus();
-      $('#p-save', m).onclick = async () => {
-        const body = Object.fromEntries($$('[name]', m).map((i) => [i.name, i.value]));
-        body.image = image;
-        body.attrs = Object.fromEntries($$('[data-attr]', m).map((i) => [i.dataset.attr, i.value]));
-        try {
-          if (isNew) await tapi('POST', '/products', body); else await tapi('PUT', `/products/${p.id}`, body);
-          await refreshProducts(); close(); toast(isNew ? '제품을 추가했습니다.' : '저장했습니다.'); after && after();
-        } catch (e) { errToast(e); }
-      };
-      $('#p-del', m)?.addEventListener('click', async () => {
-        if (!(await confirmBox(`'${esc(p.name)}' 제품을 삭제할까요?<br><span class="muted">재고 정보도 함께 삭제됩니다. 히스토리는 유지됩니다.</span>`, { ok: '삭제', danger: true }))) return;
-        try { await tapi('POST', '/products/delete', { ids: [p.id] }); await refreshProducts(); close(); toast('삭제했습니다.'); after && after(); } catch (e) { errToast(e); }
-      });
-    },
+  S.pf = { id: p?.id || null, back: location.hash, v: p ? { ...p, attrs: { ...(p.attrs || {}) }, initial: [] } : blankProduct() };
+  go(`/t/${S.teamId}/product`);
+}
+function pageProductForm(el) {
+  if (!S.pf) S.pf = { id: null, back: `#/t/${S.teamId}/inventory`, v: blankProduct() };
+  const isNew = !S.pf.id;
+  const v = S.pf.v;
+  const cur = isNew ? null : S.products.find((x) => x.id === S.pf.id);
+  if (!isNew && !cur) { S.pf = null; return go(`/t/${S.teamId}/inventory`); }
+  const opts = (vals) => [...new Set(vals.filter(Boolean))].map((x) => `<option value="${esc(x)}">`).join('');
+  const attrRow = (label, key, val, list) => `<div class="pf-row"><label>${esc(label)}</label><div><input class="input" data-k="${key}" list="dl-${key}" value="${esc(val)}" placeholder="텍스트 입력"><datalist id="dl-${key}">${list}</datalist></div></div>`;
+  const usedLocs = new Set(v.initial.map((i) => +i.location_id));
+  el.innerHTML = `<div class="pf">
+    <div class="page-head"><div class="crumb">제품 목록</div><h1>${isNew ? '제품 추가' : '제품 편집'}</h1><div class="spacer"></div>${isNew ? '<button class="text-btn" id="pf-reset">초기화</button>' : ''}</div>
+    <section class="pf-sec"><h2>제품 정보</h2>
+      <div class="pf-top"><div class="pf-fields">
+        <div class="pf-row"><label class="req">SKU ${icon('help', 'help')}</label><div class="pf-inline"><input class="input" data-k="sku" value="${esc(v.sku)}"><button class="btn btn-green" id="pf-sku">자동 생성</button></div></div>
+        <div class="pf-row"><label class="req">제품명</label><div><input class="input" data-k="name" value="${esc(v.name)}" placeholder="제품명"></div></div>
+        <div class="pf-row"><label>바코드</label><div class="pf-inline"><input class="input" data-k="barcode" value="${esc(v.barcode)}" placeholder="바코드가 없어도 자동 생성할 수 있습니다.">
+          <button class="btn btn-icon" id="pf-scan" title="바코드 스캔">${icon('scan')}</button><button class="btn btn-green" id="pf-bc">자동 생성</button></div></div>
+      </div><div class="pf-photo" id="pf-photo" title="사진 추가">${v.image ? `<img src="${v.image}"><button class="pf-photo-x" id="pf-img-x" title="사진 삭제">${icon('x')}</button>` : '<span class="cam">📷</span>'}</div></div></section>
+    <section class="pf-sec"><h2>제품 속성 ${icon('help', 'help')}<span class="spacer"></span><a class="link pf-edit-attr" href="#/t/${S.teamId}/attributes">제품 속성 편집 ›</a></h2>
+      ${attrRow('브랜드', 'brand', v.brand, opts(S.products.map((x) => x.brand)))}
+      ${attrRow('카테고리', 'category', v.category, opts(S.products.map((x) => x.category)))}
+      ${(S.attributes || []).map((a) => attrRow(a.name, 'attr' + a.id, v.attrs[a.id] || '', opts(S.products.map((x) => x.attrs?.[a.id])))).join('')}</section>
+    <section class="pf-sec"><h2>가격 정보</h2>
+      <div class="pf-row"><label>구매가</label><div class="pf-money"><span>₩</span><input class="input" data-k="cost" type="number" min="0" inputmode="numeric" value="${esc(v.cost)}" placeholder="0"></div></div>
+      <div class="pf-row"><label>판매가</label><div class="pf-money"><span>₩</span><input class="input" data-k="price" type="number" min="0" inputmode="numeric" value="${esc(v.price)}" placeholder="0"></div></div></section>
+    ${isNew ? `<section class="pf-sec"><h2>초기 수량</h2>
+      <table class="pf-table"><thead><tr><th>위치</th><th style="width:200px">수량</th><th style="width:48px"></th></tr></thead><tbody>
+      ${v.initial.map((it, i) => `<tr><td>${icon('pin')} ${esc(locName(it.location_id))}</td><td><input class="input qty-input" type="number" min="0" inputmode="numeric" data-iq="${i}" value="${esc(it.qty)}"></td>
+        <td><button class="x-btn" data-ix="${i}">${icon('x')}</button></td></tr>`).join('')}
+      ${S.locations.some((l) => !usedLocs.has(l.id)) ? `<tr><td colspan="3"><select class="input pf-loc-add" id="pf-loc-add"><option value="">＋ 위치 검색</option>${S.locations.filter((l) => !usedLocs.has(l.id)).map((l) => `<option value="${l.id}">${esc(l.name)}</option>`).join('')}</select></td></tr>` : ''}
+      </tbody></table></section>`
+    : `<section class="pf-sec"><h2>현재 수량 <span class="muted" style="font-size:13px;font-weight:400;margin-left:8px">수량은 입고·출고·조정으로 변경합니다.</span></h2>
+      ${S.locations.map((l) => `<div class="pf-row"><label>${esc(l.name)}</label><div class="qty-strong" style="padding-top:9px">${fmtNum(cur.stock[l.id] || 0)}</div></div>`).join('')}</section>`}
+    <section class="pf-sec"><h2>추가 정보</h2>
+      <div class="pf-row"><label>안전재고</label><div><input class="input" data-k="safety_stock" type="number" min="0" value="${esc(v.safety_stock)}" placeholder="이 수량보다 적으면 재고 부족 알림에 표시"></div></div>
+      <div class="pf-row"><label>메모</label><div><textarea class="input" data-k="memo" rows="3">${esc(v.memo)}</textarea></div></div></section>
+    <div class="pf-actions"><button class="btn btn-primary btn-lg" id="pf-save">입력 완료</button><button class="btn btn-lg" id="pf-cancel">취소</button>
+      ${!isNew && can('manager') ? `<div class="spacer"></div><button class="btn btn-lg btn-danger" id="pf-del">${icon('trash')} 삭제</button>` : ''}</div></div>`;
+
+  // 입력값 보존 (속성 편집 화면에 다녀와도 유지)
+  el.querySelector('.pf').addEventListener('input', (e) => {
+    const k = e.target.dataset.k;
+    if (k) { if (k.startsWith('attr')) v.attrs[k.slice(4)] = e.target.value; else v[k] = e.target.value; }
+    if (e.target.dataset.iq !== undefined) v.initial[+e.target.dataset.iq].qty = e.target.value;
   });
+  const back = () => { const b = S.pf?.back; S.pf = null; location.hash = b && !b.endsWith('/product') ? b : `#/t/${S.teamId}/inventory`; };
+  $('#pf-sku', el).onclick = () => { v.sku = genSku(); $('[data-k=sku]', el).value = v.sku; };
+  $('#pf-bc', el).onclick = () => { v.barcode = genBarcode(); $('[data-k=barcode]', el).value = v.barcode; };
+  $('#pf-scan', el).onclick = () => scanModal((code) => { v.barcode = code; $('[data-k=barcode]', el).value = code; }, { once: true });
+  $('#pf-photo', el).onclick = async (e) => {
+    if (e.target.closest('#pf-img-x')) { v.image = ''; return pageProductForm(el); }
+    const f = await pickFile('image/*'); if (!f) return;
+    v.image = await resizeImage(f, 320); pageProductForm(el);
+  };
+  $('#pf-reset', el)?.addEventListener('click', () => { S.pf.v = blankProduct(); pageProductForm(el); });
+  $('#pf-loc-add', el)?.addEventListener('change', (e) => { if (e.target.value) { v.initial.push({ location_id: +e.target.value, qty: '' }); pageProductForm(el); $$('[data-iq]', el).pop()?.focus(); } });
+  $$('[data-ix]', el).forEach((b) => (b.onclick = () => { v.initial.splice(+b.dataset.ix, 1); pageProductForm(el); }));
+  $('#pf-cancel', el).onclick = back;
+  $('#pf-save', el).onclick = async () => {
+    if (!String(v.sku).trim()) return toast('SKU를 입력하세요.', true);
+    if (!String(v.name).trim()) { $('[data-k=name]', el).focus(); return toast('제품명을 입력하세요.', true); }
+    const body = { ...v, cost: +v.cost || 0, price: +v.price || 0, safety_stock: +v.safety_stock || 0,
+      initial: v.initial.filter((i) => +i.qty > 0).map((i) => ({ location_id: i.location_id, qty: +i.qty })) };
+    const btn = $('#pf-save', el); btn.disabled = true;
+    try {
+      if (isNew) await tapi('POST', '/products', body); else await tapi('PUT', `/products/${S.pf.id}`, body);
+      await Promise.all([refreshProducts(), refreshLocations()]);
+      toast(isNew ? '제품을 추가했습니다.' : '저장했습니다.');
+      back();
+    } catch (e) { errToast(e); btn.disabled = false; }
+  };
+  $('#pf-del', el)?.addEventListener('click', async () => {
+    if (!(await confirmBox(`'${esc(cur.name)}' 제품을 삭제할까요?<br><span class="muted">재고 정보도 함께 삭제됩니다. 히스토리는 유지됩니다.</span>`, { ok: '삭제', danger: true }))) return;
+    try { await tapi('POST', '/products/delete', { ids: [cur.id] }); await refreshProducts(); toast('삭제했습니다.'); back(); } catch (e) { errToast(e); }
+  });
+  if (isNew && !v.name) $('[data-k=name]', el).focus();
 }
 function resizeImage(file, max) {
   return new Promise((resolve) => {

@@ -530,16 +530,20 @@ T('GET', '/products/:id', (ctx) => {
 T('POST', '/products', (ctx) => {
   const id = tx(() => {
     const id = insertProduct(ctx.teamId, ctx.body);
-    // 초기 재고
-    const initLoc = int(ctx.body.initial_location_id);
-    const initQty = int(ctx.body.initial_qty);
-    if (initLoc && initQty > 0) {
-      teamLocation(ctx.teamId, initLoc);
-      setQty(id, initLoc, initQty);
+    // 초기 수량: [{ location_id, qty }] (위치별 1건씩 '초기 재고' 입고 내역 생성)
+    let initial = Array.isArray(ctx.body.initial) ? ctx.body.initial : [];
+    if (!initial.length && ctx.body.initial_location_id) initial = [{ location_id: ctx.body.initial_location_id, qty: ctx.body.initial_qty }];
+    const seenLoc = new Set();
+    for (const it of initial) {
+      const loc = teamLocation(ctx.teamId, it.location_id);
+      const qty = int(it.qty);
+      if (qty <= 0 || seenLoc.has(loc.id)) continue;
+      seenLoc.add(loc.id);
+      setQty(id, loc.id, qty);
       const r = run(`INSERT INTO transactions (team_id, type, location_id, user_id, memo, date) VALUES (?, 'in', ?, ?, '초기 재고', ?)`,
-        ctx.teamId, initLoc, ctx.user.id, new Date().toISOString());
+        ctx.teamId, loc.id, ctx.user.id, new Date().toISOString());
       run('INSERT INTO tx_items (tx_id, product_id, product_name, qty, delta, before_qty, after_qty) VALUES (?, ?, ?, ?, ?, 0, ?)',
-        Number(r.lastInsertRowid), id, str(ctx.body.name, 200), initQty, initQty, initQty);
+        Number(r.lastInsertRowid), id, str(ctx.body.name, 200), qty, qty, qty);
     }
     return id;
   });
