@@ -367,3 +367,52 @@ table.tbl { width: 100%; border-collapse: separate; border-spacing: 0; min-width
   .inv-tbl .hide-m { display: none; }
   .inv-tbl td.name-cell { white-space: normal; max-width: 180px; }
 }
+
+/* ---------- v2: 제품 목록 2단 화면, 페이지네이션, 설정 섹션 ---------- */
+.check-label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; color: var(--text-2); }
+.inv2 { display: grid; grid-template-columns: minmax(340px, 1fr) minmax(320px, 1fr); border-top: 1px solid var(--line); height: calc(100vh - 175px); min-height: 420px; }
+.inv-list { border-right: 1px solid var(--line); overflow: auto; }
+.inv-list-head { display: flex; align-items: center; padding: 6px 8px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: #fff; z-index: 2; }
+.inv-list-head .spacer { flex: 1; }
+.inv-count { display: flex; justify-content: space-between; padding: 8px 12px; font-size: 12px; color: var(--text-2); background: var(--bg-2); border-bottom: 1px solid var(--line); position: sticky; top: 43px; z-index: 2; }
+.inv-row { display: flex; align-items: center; gap: 12px; padding: 9px 12px; border-bottom: 1px solid var(--line-2); cursor: pointer; }
+.inv-row:hover { background: #fafbfc; }
+.inv-row.active { background: #f0f2ff; }
+.ir-main { flex: 1; min-width: 0; }
+.ir-name { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ir-sub { font-size: 12px; color: var(--text-3); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ir-qty { font-weight: 600; color: var(--primary); font-variant-numeric: tabular-nums; min-width: 40px; text-align: right; }
+.inv-group { display: flex; justify-content: space-between; padding: 8px 12px; background: #f7f8fa; font-weight: 600; font-size: 13px; border-bottom: 1px solid var(--line); }
+.inv-detail { overflow: auto; }
+.inv-detail .placeholder, .hist-detail .placeholder { height: 100%; display: grid; place-items: center; color: var(--text-3); }
+.ivd-head { display: flex; align-items: center; gap: 14px; padding: 16px; border-bottom: 1px solid var(--line); }
+.thumb.lg { width: 56px; height: 56px; border-radius: 8px; }
+.ivd-name { font-weight: 600; font-size: 15px; }
+.ivd-total { font-size: 22px; font-weight: 700; color: var(--primary); font-variant-numeric: tabular-nums; }
+.ivd-actions { display: flex; gap: 6px; padding: 12px 16px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.ivd-sec { padding: 10px 16px; font-size: 12px; color: var(--text-2); background: var(--bg-2); border-bottom: 1px solid var(--line); }
+.ivd-loc { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line-2); gap: 10px; }
+.ivd-loc span { display: inline-flex; align-items: center; gap: 8px; }
+.ivd-loc svg { color: #f5a524; width: 16px; height: 16px; }
+.ivd-loc b { color: var(--primary); font-variant-numeric: tabular-nums; }
+.ivd-loc.hl { background: #fffbea; }
+.pager { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-top: 1px solid var(--line); }
+.pager .spacer { flex: 1; }
+.tbl tr.total-row td { font-weight: 700; color: var(--text); background: var(--bg-2); position: sticky; bottom: 0; }
+.tbl th.c-in { color: var(--in); } .tbl th.c-out { color: var(--out); } .tbl th.c-move { color: var(--move); } .tbl th.c-adjust { color: var(--adjust); }
+.set-sec { border-bottom: 1px solid var(--line); padding: 4px 0 24px; margin-bottom: 24px; }
+.set-sec h3 { font-size: 16px; margin: 0 0 14px; }
+.set-row { display: grid; grid-template-columns: 130px 1fr; gap: 12px; align-items: start; margin-bottom: 10px; }
+.set-row label { padding-top: 9px; color: var(--text-2); }
+.usage { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.usage > div { border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; }
+.usage b { font-size: 20px; display: block; margin-top: 4px; }
+@media (max-width: 900px) {
+  .inv2 { grid-template-columns: 1fr; height: auto; margin: 0 -16px; }
+  .inv-detail { display: none; }
+  .inv-list { border-right: 0; }
+  .toolbar #iv-loc { flex: 1; }
+  .set-row { grid-template-columns: 1fr; gap: 4px; }
+  .set-row label { padding-top: 0; }
+  .pager { flex-wrap: wrap; }
+}

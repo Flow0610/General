@@ -45,6 +45,23 @@ server.listen(0, async () => {
     assert.equal((await call('GET', `/t/${tid}/analytics`, null, a)).status, 200);
     const imp = (await call('POST', `/t/${tid}/products/import`, { rows: [{ name: 'X', sku: 'S1' }, { name: 'Y' }] }, a)).body;
     assert.deepEqual(imp, { created: 2, updated: 0 });
+    // attributes + reports
+    const at = (await call('POST', `/t/${tid}/attributes`, { name: '타입' }, a)).body.id;
+    const p2 = (await call('POST', `/t/${tid}/products`, { name: '속성상품', attrs: { [at]: '헥사', 999: 'x' } }, a)).body.id;
+    let pp = (await call('GET', `/t/${tid}/products/${p2}`, null, a)).body;
+    assert.deepEqual(pp.attrs, { [at]: '헥사' });
+    const before = new Date(Date.now() - 1000).toISOString();
+    await new Promise((r) => setTimeout(r, 20));
+    await call('POST', `/t/${tid}/transactions`, { type: 'in', location_id: loc1, items: [{ product_id: p2, qty: 5 }] }, a);
+    const past = (await call('GET', `/t/${tid}/reports/past?date=${before}`, null, a)).body.find((r) => r.id === p2);
+    assert.equal(past.stock[loc1] || 0, 0);
+    const sum = (await call('GET', `/t/${tid}/reports/summary?from=${before}&to=${new Date(Date.now() + 1000).toISOString()}`, null, a)).body.find((r) => r.id === p2);
+    assert.deepEqual([sum.start, sum.in, sum.end], [0, 5, 5]);
+    await call('DELETE', `/t/${tid}/attributes/${at}`, null, a);
+    pp = (await call('GET', `/t/${tid}/products/${p2}`, null, a)).body;
+    assert.deepEqual(pp.attrs, {});
+    await call('PUT', `/t/${tid}`, { company: { name: '와이제이', biz_no: '123' } }, a);
+    assert.equal((await call('GET', `/t/${tid}`, null, a)).body.company.name, '와이제이');
     console.log('✓ all API tests passed');
   } catch (e) { console.error('✗', e); process.exitCode = 1; }
   server.close(); fs.rmSync(dir, { recursive: true, force: true });

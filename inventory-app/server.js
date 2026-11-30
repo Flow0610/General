@@ -60,7 +60,19 @@ CREATE TABLE IF NOT EXISTS tx_items (
   product_id INTEGER, product_name TEXT, qty INTEGER NOT NULL, delta INTEGER NOT NULL,
   before_qty INTEGER, after_qty INTEGER);
 CREATE INDEX IF NOT EXISTS idx_tx_team ON transactions(team_id, date);
+CREATE TABLE IF NOT EXISTS attributes (
+  id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  name TEXT NOT NULL, sort INTEGER DEFAULT 0, created_at TEXT DEFAULT (datetime('now')));
 `);
+// 기존 DB에 새 컬럼 추가 (마이그레이션)
+function addColumn(table, col, def) {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+  if (!cols.includes(col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
+}
+addColumn('products', 'attrs', "TEXT DEFAULT '{}'");
+addColumn('partners', 'address', "TEXT DEFAULT ''");
+addColumn('teams', 'memo', "TEXT DEFAULT ''");
+addColumn('teams', 'company', "TEXT DEFAULT '{}'");
 
 // ---------- helpers ----------
 const q = (sql) => db.prepare(sql);
@@ -205,7 +217,14 @@ function deleteTransaction(ctx, id) {
 }
 
 // ---------- products ----------
-function productFields(b, existing = {}) {
+function cleanAttrs(teamId, input, prev = {}) {
+  const ids = new Set(all('SELECT id FROM attributes WHERE team_id = ?', teamId).map((a) => String(a.id)));
+  const out = {};
+  const src = { ...(typeof prev === 'string' ? JSON.parse(prev || '{}') : prev), ...(input || {}) };
+  for (const [k, v] of Object.entries(src)) if (ids.has(String(k)) && str(v, 200)) out[k] = str(v, 200);
+  return JSON.stringify(out);
+}
+function productFields(b, existing = {}, teamId) {
   const f = {
     name: str(b.name ?? existing.name, 200),
     sku: str(b.sku ?? existing.sku, 100),
@@ -217,17 +236,18 @@ function productFields(b, existing = {}) {
     safety_stock: int(b.safety_stock ?? existing.safety_stock),
     memo: str(b.memo ?? existing.memo, 2000),
     image: String(b.image ?? existing.image ?? '').slice(0, 400000),
+    attrs: teamId ? cleanAttrs(teamId, b.attrs, existing.attrs) : (existing.attrs || '{}'),
   };
   if (!f.name) fail(400, '제품명을 입력하세요.');
   if (!f.sku) f.sku = genSku();
   return f;
 }
 function insertProduct(teamId, b) {
-  const f = productFields(b);
+  const f = productFields(b, {}, teamId);
   if (one('SELECT id FROM products WHERE team_id = ? AND sku = ?', teamId, f.sku)) fail(400, `이미 사용 중인 SKU입니다: ${f.sku}`);
-  const r = run(`INSERT INTO products (team_id, name, sku, barcode, cost, price, brand, category, safety_stock, memo, image)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    teamId, f.name, f.sku, f.barcode, f.cost, f.price, f.brand, f.category, f.safety_stock, f.memo, f.image);
+  const r = run(`INSERT INTO products (team_id, name, sku, barcode, cost, price, brand, category, safety_stock, memo, image, attrs)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    teamId, f.name, f.sku, f.barcode, f.cost, f.price, f.brand, f.category, f.safety_stock, f.memo, f.image, f.attrs);
   return Number(r.lastInsertRowid);
 }
 
@@ -244,6 +264,7 @@ function listProducts(teamId, locationId) {
     p.stock = map.get(p.id) || {};
     p.total = Object.values(p.stock).reduce((a, b) => a + b, 0);
     p.qty = locationId ? (p.stock[locationId] || 0) : p.total;
+    try { p.attrs = JSON.parse(p.attrs || '{}'); } catch { p.attrs = {}; }
   }
   return products;
 }
@@ -334,15 +355,58 @@ route('DELETE', '/api/invites/:id', ({ user, params }) => {
 // team-scoped (prefix /api/t/:tid)
 const T = (method, p, handler, opts) => route(method, '/api/t/:tid' + p, handler, { team: true, ...opts });
 
+const COMPANY_KEYS = ['name', 'biz_no', 'ceo', 'phone', 'email', 'address'];
 T('GET', '', (ctx) => {
   const t = one('SELECT * FROM teams WHERE id = ?', ctx.teamId);
-  return { ...t, role: ctx.role };
+  let company = {}; try { company = JSON.parse(t.company || '{}'); } catch {}
+  const usage = {
+    products: one('SELECT COUNT(*) AS c FROM products WHERE team_id = ?', ctx.teamId).c,
+    members: one('SELECT COUNT(*) AS c FROM memberships WHERE team_id = ?', ctx.teamId).c,
+    locations: one('SELECT COUNT(*) AS c FROM locations WHERE team_id = ?', ctx.teamId).c,
+  };
+  return { ...t, company, usage, role: ctx.role };
 });
 T('PUT', '', (ctx) => {
   requireRole(ctx, 'owner');
-  const name = str(ctx.body.name, 60);
-  if (!name) fail(400, '팀 이름을 입력하세요.');
-  run('UPDATE teams SET name = ? WHERE id = ?', name, ctx.teamId);
+  const b = ctx.body;
+  if (b.name !== undefined) {
+    const name = str(b.name, 60);
+    if (!name) fail(400, '팀 이름을 입력하세요.');
+    run('UPDATE teams SET name = ? WHERE id = ?', name, ctx.teamId);
+  }
+  if (b.memo !== undefined) run('UPDATE teams SET memo = ? WHERE id = ?', str(b.memo, 1000), ctx.teamId);
+  if (b.company) run('UPDATE teams SET company = ? WHERE id = ?',
+    JSON.stringify(Object.fromEntries(COMPANY_KEYS.map((k) => [k, str(b.company[k], 200)]))), ctx.teamId);
+  return { ok: true };
+});
+
+// attributes (속성)
+T('GET', '/attributes', (ctx) => all('SELECT id, name, sort FROM attributes WHERE team_id = ? ORDER BY sort, id', ctx.teamId));
+T('POST', '/attributes', (ctx) => {
+  requireRole(ctx, 'manager');
+  const name = str(ctx.body.name, 40);
+  if (!name) fail(400, '속성 이름을 입력하세요.');
+  if (['브랜드', '카테고리'].includes(name) || one('SELECT id FROM attributes WHERE team_id = ? AND name = ?', ctx.teamId, name)) fail(409, '이미 있는 속성입니다.');
+  const sort = one('SELECT COALESCE(MAX(sort), 0) + 1 AS s FROM attributes WHERE team_id = ?', ctx.teamId).s;
+  return { id: Number(run('INSERT INTO attributes (team_id, name, sort) VALUES (?, ?, ?)', ctx.teamId, name, sort).lastInsertRowid) };
+});
+T('PUT', '/attributes/:id', (ctx) => {
+  requireRole(ctx, 'manager');
+  const name = str(ctx.body.name, 40);
+  if (!name) fail(400, '속성 이름을 입력하세요.');
+  run('UPDATE attributes SET name = ? WHERE id = ? AND team_id = ?', name, int(ctx.params.id), ctx.teamId);
+  return { ok: true };
+});
+T('DELETE', '/attributes/:id', (ctx) => {
+  requireRole(ctx, 'manager');
+  const id = int(ctx.params.id);
+  tx(() => {
+    run('DELETE FROM attributes WHERE id = ? AND team_id = ?', id, ctx.teamId);
+    for (const p of all("SELECT id, attrs FROM products WHERE team_id = ? AND attrs LIKE ?", ctx.teamId, `%"${id}"%`)) {
+      const a = JSON.parse(p.attrs || '{}'); delete a[id];
+      run('UPDATE products SET attrs = ? WHERE id = ?', JSON.stringify(a), p.id);
+    }
+  });
   return { ok: true };
 });
 T('DELETE', '', (ctx) => {
@@ -429,20 +493,20 @@ T('DELETE', '/locations/:id', (ctx) => {
 T('GET', '/partners', (ctx) => all('SELECT * FROM partners WHERE team_id = ? ORDER BY name COLLATE NOCASE', ctx.teamId));
 const partnerFields = (b) => {
   const f = { name: str(b.name, 100), kind: ['supplier', 'customer', 'both'].includes(b.kind) ? b.kind : 'both',
-    contact: str(b.contact, 60), phone: str(b.phone, 40), email: str(b.email, 100), memo: str(b.memo, 1000) };
+    contact: str(b.contact, 60), phone: str(b.phone, 40), email: str(b.email, 100), address: str(b.address, 200), memo: str(b.memo, 1000) };
   if (!f.name) fail(400, '거래처 이름을 입력하세요.');
   return f;
 };
 T('POST', '/partners', (ctx) => {
   const f = partnerFields(ctx.body);
-  const r = run('INSERT INTO partners (team_id, name, kind, contact, phone, email, memo) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    ctx.teamId, f.name, f.kind, f.contact, f.phone, f.email, f.memo);
+  const r = run('INSERT INTO partners (team_id, name, kind, contact, phone, email, address, memo) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    ctx.teamId, f.name, f.kind, f.contact, f.phone, f.email, f.address, f.memo);
   return { id: Number(r.lastInsertRowid) };
 });
 T('PUT', '/partners/:id', (ctx) => {
   const f = partnerFields(ctx.body);
-  run('UPDATE partners SET name = ?, kind = ?, contact = ?, phone = ?, email = ?, memo = ? WHERE id = ? AND team_id = ?',
-    f.name, f.kind, f.contact, f.phone, f.email, f.memo, int(ctx.params.id), ctx.teamId);
+  run('UPDATE partners SET name = ?, kind = ?, contact = ?, phone = ?, email = ?, address = ?, memo = ? WHERE id = ? AND team_id = ?',
+    f.name, f.kind, f.contact, f.phone, f.email, f.address, f.memo, int(ctx.params.id), ctx.teamId);
   return { ok: true };
 });
 T('DELETE', '/partners/:id', (ctx) => {
@@ -490,9 +554,9 @@ T('POST', '/products/import', (ctx) => {
       if (!str(row.name)) continue;
       const ex = row.sku ? one('SELECT * FROM products WHERE team_id = ? AND sku = ?', ctx.teamId, str(row.sku, 100)) : null;
       if (ex) {
-        const f = productFields(row, ex);
-        run(`UPDATE products SET name=?, barcode=?, cost=?, price=?, brand=?, category=?, safety_stock=?, memo=? WHERE id=?`,
-          f.name, f.barcode, f.cost, f.price, f.brand, f.category, f.safety_stock, f.memo, ex.id);
+        const f = productFields(row, ex, ctx.teamId);
+        run(`UPDATE products SET name=?, barcode=?, cost=?, price=?, brand=?, category=?, safety_stock=?, memo=?, attrs=? WHERE id=?`,
+          f.name, f.barcode, f.cost, f.price, f.brand, f.category, f.safety_stock, f.memo, f.attrs, ex.id);
         updated++;
       } else { insertProduct(ctx.teamId, row); created++; }
     }
@@ -502,10 +566,10 @@ T('POST', '/products/import', (ctx) => {
 T('PUT', '/products/:id', (ctx) => {
   const ex = one('SELECT * FROM products WHERE id = ? AND team_id = ?', int(ctx.params.id), ctx.teamId);
   if (!ex) fail(404, '제품을 찾을 수 없습니다.');
-  const f = productFields(ctx.body, ex);
+  const f = productFields(ctx.body, ex, ctx.teamId);
   if (one('SELECT id FROM products WHERE team_id = ? AND sku = ? AND id != ?', ctx.teamId, f.sku, ex.id)) fail(400, '이미 사용 중인 SKU입니다.');
-  run(`UPDATE products SET name=?, sku=?, barcode=?, cost=?, price=?, brand=?, category=?, safety_stock=?, memo=?, image=? WHERE id=?`,
-    f.name, f.sku, f.barcode, f.cost, f.price, f.brand, f.category, f.safety_stock, f.memo, f.image, ex.id);
+  run(`UPDATE products SET name=?, sku=?, barcode=?, cost=?, price=?, brand=?, category=?, safety_stock=?, memo=?, image=?, attrs=? WHERE id=?`,
+    f.name, f.sku, f.barcode, f.cost, f.price, f.brand, f.category, f.safety_stock, f.memo, f.image, f.attrs, ex.id);
   return { ok: true };
 });
 T('POST', '/products/delete', (ctx) => {
@@ -542,6 +606,49 @@ T('GET', '/transactions', (ctx) => {
 T('GET', '/transactions/:id', (ctx) => getTransaction(ctx.teamId, ctx.params.id));
 T('POST', '/transactions', (ctx) => createTransaction(ctx, ctx.body));
 T('DELETE', '/transactions/:id', (ctx) => { requireRole(ctx, 'manager'); deleteTransaction(ctx, ctx.params.id); return { ok: true }; });
+
+// reports: 과거 수량 조회 / 입출고 요약
+function qtyAt(teamId, iso) {
+  const map = {};
+  for (const p of listProducts(teamId)) map[p.id] = { ...p.stock };
+  const rows = all(`SELECT i.product_id, i.qty, i.delta, t.type, t.location_id, t.to_location_id
+    FROM tx_items i JOIN transactions t ON t.id = i.tx_id WHERE t.team_id = ? AND t.date > ?`, teamId, iso);
+  for (const r of rows) {
+    const m = map[r.product_id]; if (!m) continue;
+    m[r.location_id] = (m[r.location_id] || 0) - r.delta;
+    if (r.type === 'move') m[r.to_location_id] = (m[r.to_location_id] || 0) - r.qty;
+  }
+  return map;
+}
+const sumQty = (m, loc) => (loc ? m[loc] || 0 : Object.values(m).reduce((a, b) => a + b, 0));
+T('GET', '/reports/past', (ctx) => {
+  const d = new Date(ctx.query.get('date') || Date.now());
+  if (isNaN(d)) fail(400, '날짜가 올바르지 않습니다.');
+  const map = qtyAt(ctx.teamId, d.toISOString());
+  return listProducts(ctx.teamId).map((p) => ({ id: p.id, name: p.name, sku: p.sku, barcode: p.barcode, stock: map[p.id] || {} }));
+});
+T('GET', '/reports/summary', (ctx) => {
+  const from = new Date(ctx.query.get('from')), to = new Date(ctx.query.get('to'));
+  if (isNaN(from) || isNaN(to)) fail(400, '기간을 확인하세요.');
+  const loc = int(ctx.query.get('location')) || null;
+  const start = qtyAt(ctx.teamId, from.toISOString()), end = qtyAt(ctx.teamId, to.toISOString());
+  const rows = all(`SELECT i.product_id, i.qty, i.delta, t.type, t.location_id, t.to_location_id
+    FROM tx_items i JOIN transactions t ON t.id = i.tx_id WHERE t.team_id = ? AND t.date > ? AND t.date <= ?`,
+    ctx.teamId, from.toISOString(), to.toISOString());
+  const agg = {};
+  for (const r of rows) {
+    const a = (agg[r.product_id] ||= { in: 0, out: 0, adjust: 0, move_in: 0, move_out: 0 });
+    const here = !loc || r.location_id === loc;
+    if (r.type === 'in' && here) a.in += r.qty;
+    if (r.type === 'out' && here) a.out += r.qty;
+    if (r.type === 'adjust' && here) a.adjust += r.delta;
+    if (r.type === 'move') { if (here) a.move_out += r.qty; if (!loc || r.to_location_id === loc) a.move_in += r.qty; }
+  }
+  return listProducts(ctx.teamId).map((p) => ({
+    id: p.id, name: p.name, sku: p.sku, start: sumQty(start[p.id] || {}, loc), end: sumQty(end[p.id] || {}, loc),
+    ...(agg[p.id] || { in: 0, out: 0, adjust: 0, move_in: 0, move_out: 0 }),
+  }));
+});
 
 // analytics
 T('GET', '/analytics', (ctx) => {
