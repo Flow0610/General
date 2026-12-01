@@ -68,6 +68,8 @@ const ICON_PATHS = {
   pin: '<path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>',
   cart: '<path d="M3 4h2l2.4 11.2a1 1 0 0 0 1 .8h9.2a1 1 0 0 0 1-.8L20 8H6.2"/><circle cx="9" cy="20" r="1.3"/><circle cx="17" cy="20" r="1.3"/>',
   doc: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  minus: '<path d="M5 12h14"/>',
   copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
   camera: '<path d="M4 8h3l1.5-2h7L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
   partner: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M21.5 20a6.5 6.5 0 0 0-4-6"/>',
@@ -711,20 +713,21 @@ function pageTx(el, type) {
   const partners = S.partners.filter((p) => p.kind === 'both' || p.kind === (type === 'in' ? 'supplier' : 'customer'));
   el.innerHTML = `<div class="tx-page ${type}">
     <div class="tx-head"><h1>${T.label}</h1><div class="spacer"></div><button class="text-btn" id="reset">초기화</button></div>
-    <div class="tx-row"><label class="req">위치</label>
+    <div class="tx-row ${type === 'move' ? 'move-row' : ''}"><label class="req">${type === 'move' ? '<span class="hide-m">위치</span><span class="show-m">현재 위치</span>' : '위치'}</label>
       <select class="input" id="loc"><option value="">${type === 'move' ? '현재 위치' : '선택하세요'}</option>${S.locations.map((l) => `<option value="${l.id}" ${+d.location_id === l.id ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select>
-      ${type === 'move' ? `<span class="arrow">${icon('arrowRight')}</span><select class="input" id="to-loc"><option value="">새 위치</option>${S.locations.map((l) => `<option value="${l.id}" ${+d.to_location_id === l.id ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select>` : ''}
+      ${type === 'move' ? `<span class="arrow hide-m">${icon('arrowRight')}</span><span class="to-loc-label show-m req">새 위치</span><select class="input" id="to-loc"><option value="">새 위치</option>${S.locations.map((l) => `<option value="${l.id}" ${+d.to_location_id === l.id ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select>` : ''}
     </div>
-    ${type === 'in' || type === 'out' ? `<div class="tx-row"><label>${partnerLabel}</label><select class="input" id="partner"><option value="">선택 안 함</option>${partners.map((p) => `<option value="${p.id}" ${+d.partner_id === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>
-      <button class="text-btn" id="add-partner">${icon('plus')} 거래처 추가</button></div>` : ''}
-    <div class="tx-row"><label>날짜</label>${d.date ? `<input class="input" id="date" type="datetime-local" value="${d.date}">` : '<input class="input" id="date" disabled placeholder="현재">'}
+    ${type === 'in' || type === 'out' ? `<div class="tx-row"><label>${partnerLabel}</label><select class="input" id="partner"><option value="">선택 안 함</option>${partners.map((p) => `<option value="${p.id}" ${+d.partner_id === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}<option value="__new">＋ 새 거래처 추가</option></select>
+      <button class="text-btn hide-m" id="add-partner">${icon('plus')} 거래처 추가</button></div>` : ''}
+    <div class="tx-row"><label>날짜</label>${d.date ? `<input class="input" id="date" type="datetime-local" value="${d.date}">` : '<input class="input" id="date" disabled placeholder="현재 시간">'}
       <button class="date-btn" id="date-btn" title="${d.date ? '현재 시각으로' : '날짜 지정'}">${d.date ? icon('x') : icon('calendar')}</button></div>
     ${type === 'adjust' ? `<div class="tx-row"><label>입력 방식</label><div class="seg-toggle" role="group" aria-label="조정 입력 방식">
       <button type="button" class="${delta ? '' : 'on'}" data-mode="count" aria-pressed="${!delta}">실사 수량으로 맞추기</button>
       <button type="button" class="${delta ? 'on' : ''}" data-mode="delta" aria-pressed="${delta}">증감(+/−)으로 입력</button></div>
       <span class="muted mode-hint">${delta ? '파손 2개를 빼려면 -2, 2개를 더하려면 2' : '창고에서 세어 본 실제 수량을 입력'}</span></div>` : ''}
     <div class="items-head"><div class="items-label">제품 목록</div>
-      <button class="btn" id="batch">${icon('batch')} 일괄 선택</button><button class="btn" id="import">${icon('excel')} 엑셀 가져오기</button><button class="btn" id="scan">${icon('scan')} 바코드 스캔</button></div>
+      <button class="btn hide-m" id="batch">${icon('batch')} 일괄 선택</button><button class="btn hide-m" id="import">${icon('excel')} 엑셀 가져오기</button>
+      <button class="btn show-m" id="pick-m">${icon('plus')} 제품 선택</button><button class="btn" id="scan">${icon('scan')} 바코드 스캔</button></div>
     <table class="items-table"><thead><tr><th class="col-x"></th><th>제품</th>${type === 'adjust' ? '<th class="col-stock">현재고</th>' : '<th class="col-stock">현재고</th>'}
       <th class="col-qty"><span class="req">${qtyLabel}</span></th><th class="col-after">${type === 'move' ? '' : '변경 후'}</th></tr></thead>
       <tbody id="items"></tbody></table>
@@ -743,11 +746,12 @@ function pageTx(el, type) {
       return `<tr class="item-row" data-idx="${idx}"><td class="col-x"><button class="x-btn" data-rm="${idx}">${icon('x')}</button></td>
         <td class="col-name"><div class="p-name">${esc(p.name)}</div><div class="p-sub">${esc(p.sku)}${p.barcode ? ' · ' + esc(p.barcode) : ''}</div></td>
         <td class="col-stock">${d.location_id ? `${fmtNum(cur)}` : '-'}</td>
-        <td class="col-qty"><input class="input qty-input ${bad ? 'is-bad' : ''}" type="number" inputmode="numeric" ${delta ? '' : 'min="0"'} step="1" data-qty="${idx}" value="${esc(it.qty)}" aria-label="${esc(p.name)} ${qtyLabel}" aria-invalid="${bad}"></td>
+        <td class="col-qty"><div class="stepper"><button type="button" class="step-btn show-m" data-step="-1" data-i="${idx}" aria-label="${esc(p.name)} 1개 빼기">${icon('minus')}</button><input class="input qty-input ${bad ? 'is-bad' : ''}" type="number" inputmode="numeric" ${delta ? '' : 'min="0"'} step="1" data-qty="${idx}" value="${esc(it.qty)}" aria-label="${esc(p.name)} ${qtyLabel}" aria-invalid="${bad}"><button type="button" class="step-btn show-m" data-step="1" data-i="${idx}" aria-label="${esc(p.name)} 1개 더하기">${icon('plus')}</button></div></td>
         <td class="col-after ${after < 0 ? 'qty-low' : ''}">${type === 'move' || !d.location_id ? '' : fmtNum(after)}</td></tr>`;
     }).join('');
     const noProducts = !S.products.length ? `<tr><td colspan="5"><div class="empty" style="padding:28px 12px">등록된 제품이 없습니다. <a class="link" href="#/t/${S.teamId}/inventory">제품 목록</a>에서 먼저 제품을 추가하세요.</div></td></tr>` : '';
-    $('#items', el).innerHTML = rows + noProducts + `<tr class="search-row"><td class="col-x col-pad"></td><td colspan="4"><div class="prod-search">${icon('search')}
+    const emptyM = !d.items.length && S.products.length ? `<tr class="empty-m"><td colspan="5">제품 선택이나 바코드 스캔으로 ${T.label}할 제품을 추가하세요.</td></tr>` : '';
+    $('#items', el).innerHTML = rows + noProducts + emptyM + `<tr class="search-row"><td class="col-x col-pad"></td><td colspan="4"><div class="prod-search">${icon('search')}
       <input class="input" id="psearch" placeholder="제품명·바코드·브랜드 등으로 검색, Enter로 추가" autocomplete="off"><div class="dropdown hidden" id="pdrop"></div></div></td></tr>`;
     bindSearch();
     summary();
@@ -812,6 +816,26 @@ function pageTx(el, type) {
     const rm = e.target.closest('[data-rm]');
     if (rm) { d.items.splice(+rm.dataset.rm, 1); drawItems(); }
   });
+  // 휴대폰: −/＋로 수량 조절
+  $('#items', el).addEventListener('click', (e) => {
+    const b = e.target.closest('[data-step]'); if (!b) return;
+    const it = d.items[+b.dataset.i]; if (!it) return;
+    let n = (/^-?\d+$/.test(String(it.qty)) ? +it.qty : 0) + +b.dataset.step;
+    if (!delta && n < 0) n = 0;
+    const q = $(`[data-qty="${b.dataset.i}"]`, el); q.value = String(n); q.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  $('#pick-m', el)?.addEventListener('click', () => productPickerScreen({
+    title: `${d.location_id ? locName(d.location_id) + '에서 ' : ''}${T.label}할 제품`,
+    stockOf: (p) => (d.location_id ? stockAt(p) : p.total),
+    selected: d.items.map((i) => [i.product_id, i.qty]),
+    emptyQty: type === 'adjust' ? (p) => (delta ? '' : stockAt(p)) : () => 0,
+    allowNegative: delta,
+    onDone: (list) => {
+      const old = new Map(d.items.map((i) => [i.product_id, i]));
+      d.items = list.map(([pid, qty]) => ({ ...(old.get(pid) || {}), product_id: pid, qty }));
+      drawItems();
+    },
+  }));
   $('#items', el).addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && e.target.closest('[data-qty]') && !e.isComposing) { e.preventDefault(); $('#psearch', el)?.focus(); }
   });
@@ -838,7 +862,10 @@ function pageTx(el, type) {
     d.adjMode = next; pageTx(el, type);
   }));
   $('#to-loc', el)?.addEventListener('change', (e) => { d.to_location_id = e.target.value ? +e.target.value : ''; summary(); });
-  $('#partner', el)?.addEventListener('change', (e) => { d.partner_id = e.target.value ? +e.target.value : ''; });
+  $('#partner', el)?.addEventListener('change', (e) => {
+    if (e.target.value === '__new') { e.target.value = d.partner_id || ''; return $('#add-partner', el).click(); }
+    d.partner_id = e.target.value ? +e.target.value : '';
+  });
   $('#add-partner', el)?.addEventListener('click', () => partnerModal({ kind: type === 'in' ? 'supplier' : 'customer' }, async (id) => {
     S.partners = await tapi('GET', '/partners'); d.partner_id = id; pageTx(el, type);
   }));
@@ -901,6 +928,88 @@ function pageTx(el, type) {
   drawItems();
 }
 
+// 휴대폰 전체 화면 제품 선택: 눌러서 고르고 −/＋로 수량, 아래 '선택 완료'. 휴대폰 뒤로가기는 이 화면만 닫음.
+function productPickerScreen({ title, stockOf, selected = [], emptyQty = () => 0, allowNegative = false, onDone }) {
+  const sel = new Map(selected);
+  const order = selected.map(([pid]) => pid);
+  let qy = '', inStock = false, closed = false;
+  const ov = document.createElement('div');
+  ov.className = 'overlay picker-screen';
+  ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', title);
+  ov.innerHTML = `<div class="pk-head"><button class="btn btn-ghost btn-icon" data-pk-back aria-label="닫기">${icon('left')}</button><h2>${esc(title)}</h2>
+      <button class="btn btn-ghost btn-icon" data-pk-scan aria-label="바코드 스캔">${icon('scan')}</button></div>
+    <div class="pk-search"><div class="search-box">${icon('search')}<input class="input" placeholder="제품명·바코드·브랜드 등으로 검색" autocomplete="off" enterkeyhint="search"></div>
+      <button type="button" class="pk-chip" data-pk-stock aria-pressed="false">재고 있는 것만</button></div>
+    <div class="pk-list" role="list"></div>
+    <div class="pk-bar"><div class="pk-count"></div><button class="btn btn-primary btn-lg" data-pk-done>선택 완료</button></div>`;
+  document.body.appendChild(ov);
+  const list = $('.pk-list', ov), inp = $('.pk-search input', ov);
+  const qtyNum = (v) => (/^-?\d+$/.test(String(v)) ? +v : 0);
+  const count = () => {
+    const total = [...sel.values()].reduce((a, v) => a + qtyNum(v), 0);
+    $('.pk-count', ov).innerHTML = `<b>${sel.size}개 품목</b><span>수량 ${fmtNum(total)}개</span>`;
+  };
+  const rowHTML = (p) => {
+    const on = sel.has(p.id), st = stockOf(p);
+    return `<div class="pk-row ${on ? 'on' : ''}" role="listitem" data-pid="${p.id}">
+      <button type="button" class="pk-pick" data-pk-toggle="${p.id}" aria-pressed="${on}">
+        <span class="pk-check" aria-hidden="true">${on ? icon('check') : ''}</span>
+        <span class="pk-main"><span class="pk-name">${esc(p.name)}</span><span class="pk-sub">${esc(productSub(p) || p.sku)}</span></span>
+        <span class="pk-stock ${st < 0 ? 'qty-neg' : ''}"><small>현재고</small>${fmtNum(st)}</span></button>
+      ${on ? `<div class="stepper pk-stepper"><button type="button" class="step-btn" data-pk-step="-1" data-pid="${p.id}" aria-label="1개 빼기">${icon('minus')}</button>
+        <input class="input qty-input" type="number" inputmode="numeric" step="1" data-pk-qty="${p.id}" value="${esc(sel.get(p.id))}" aria-label="${esc(p.name)} 수량">
+        <button type="button" class="step-btn" data-pk-step="1" data-pid="${p.id}" aria-label="1개 더하기">${icon('plus')}</button></div>` : ''}</div>`;
+  };
+  const draw = () => {
+    const words = qy.trim();
+    const items = S.products.filter((p) => matchProduct(p, words.toLowerCase()) && (!inStock || stockOf(p) > 0));
+    list.innerHTML = items.length ? items.map(rowHTML).join('')
+      : `<div class="empty">${icon('box')}<div>${S.products.length ? '검색 결과가 없습니다.' : '등록된 제품이 없습니다.'}</div></div>`;
+    count();
+  };
+  const redrawRow = (pid) => { const r = $(`.pk-row[data-pid="${pid}"]`, list); const p = S.products.find((x) => x.id === pid); if (r && p) r.outerHTML = rowHTML(p); count(); };
+  const toggle = (pid, add = false) => {
+    const p = S.products.find((x) => x.id === pid); if (!p) return;
+    if (sel.has(pid) && !add) { sel.delete(pid); order.splice(order.indexOf(pid), 1); }
+    else if (sel.has(pid)) sel.set(pid, qtyNum(sel.get(pid)) + 1);
+    else { sel.set(pid, add ? 1 : emptyQty(p)); order.push(pid); }
+    redrawRow(pid);
+  };
+  const close = () => { if (closed) return; closed = true; ov.remove(); window.removeEventListener('popstate', onPop); };
+  const onPop = () => close();
+  history.pushState({ picker: 1 }, '');
+  window.addEventListener('popstate', onPop);
+  const leave = () => { if (!closed) history.back(); };
+  list.addEventListener('click', (e) => {
+    const t = e.target.closest('[data-pk-toggle]'); if (t) return toggle(+t.dataset.pkToggle);
+    const st = e.target.closest('[data-pk-step]');
+    if (st) {
+      const pid = +st.dataset.pid; let n = qtyNum(sel.get(pid)) + +st.dataset.pkStep;
+      if (!allowNegative && n < 0) n = 0;
+      sel.set(pid, n); const q = $(`[data-pk-qty="${pid}"]`, list); if (q) q.value = n; count();
+    }
+  });
+  list.addEventListener('input', (e) => { const q = e.target.closest('[data-pk-qty]'); if (q) { sel.set(+q.dataset.pkQty, q.value); count(); } });
+  inp.oninput = debounce(() => { qy = inp.value; draw(); }, 120);
+  inp.onkeydown = (e) => {
+    if (e.key !== 'Enter' || e.isComposing) return;
+    e.preventDefault();
+    const p = findByCode(inp.value.trim());
+    if (p) { toggle(p.id, true); inp.value = ''; qy = ''; draw(); toast(`${p.name} +1`); }
+    else if (looksLikeCode(inp.value)) toast(`등록되지 않은 바코드: ${inp.value.trim()}`, true);
+    else inp.blur();
+  };
+  $('[data-pk-stock]', ov).onclick = (e) => { inStock = !inStock; e.currentTarget.classList.toggle('on', inStock); e.currentTarget.setAttribute('aria-pressed', inStock); draw(); };
+  $('[data-pk-scan]', ov).onclick = () => scanModal((code) => {
+    const p = findByCode(code);
+    if (!p) return toast(`등록되지 않은 바코드: ${code}`, true);
+    toggle(p.id, true); toast(`${p.name} +1`);
+  });
+  $('[data-pk-back]', ov).onclick = leave;
+  $('[data-pk-done]', ov).onclick = () => { onDone(order.filter((pid) => sel.has(pid)).map((pid) => [pid, sel.get(pid)])); leave(); };
+  ov.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('.overlay:not(.picker-screen)')) leave(); });
+  draw();
+}
 function batchSelectModal(onPick) {
   const sel = new Set();
   let qy = '';
