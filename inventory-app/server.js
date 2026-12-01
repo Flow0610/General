@@ -79,6 +79,12 @@ addColumn('teams', 'logo', "TEXT DEFAULT ''");
 addColumn('transactions', 'order_id', 'INTEGER');
 addColumn('transactions', 'order_role', 'TEXT');
 addColumn('tx_items', 'order_item_id', 'INTEGER');
+// 비밀번호 재설정 링크: 토큰 원문은 저장하지 않고 SHA-256만 보관
+db.exec(`
+CREATE TABLE IF NOT EXISTS password_resets (
+  token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_by INTEGER, expires_at TEXT NOT NULL, used_at TEXT, created_at TEXT DEFAULT (datetime('now')));
+`);
 // 구매(purchase) / 판매(sale) 주문서
 db.exec(`
 CREATE TABLE IF NOT EXISTS orders (
@@ -132,6 +138,48 @@ function imageVal(v, max, label = '사진') {
   return s;
 }
 const safeStoredImage = (v) => (IMG_RE.test(String(v || '')) ? v : '');
+
+// ---------- 로그인 시도 제한 (서버 메모리, 재시작하면 초기화) ----------
+// 같은 이메일로 5번 틀리면 15분, 같은 IP에서 20번 틀리면 15분 잠금. 가입은 IP당 1시간에 10번.
+const LIMITS = {
+  email: { max: Number(process.env.LOGIN_MAX_FAILS) || 5, windowMs: 15 * 60e3, lockMs: 15 * 60e3 },
+  ip: { max: Number(process.env.LOGIN_MAX_FAILS_IP) || 20, windowMs: 15 * 60e3, lockMs: 15 * 60e3 },
+  signup: { max: Number(process.env.SIGNUP_MAX) || 10, windowMs: 60 * 60e3, lockMs: 60 * 60e3 },
+  reset: { max: 20, windowMs: 15 * 60e3, lockMs: 15 * 60e3 },
+};
+const attempts = new Map(); // key -> { count, first, lockUntil }
+const clientIp = (req) => (process.env.TRUST_PROXY === '1' && String(req.headers['x-forwarded-for'] || '').split(',')[0].trim()) || req.socket.remoteAddress || '?';
+function lockedFor(key) {
+  const a = attempts.get(key);
+  return a && a.lockUntil > Date.now() ? a.lockUntil - Date.now() : 0;
+}
+function bump(key, rule) {
+  const now = Date.now();
+  let a = attempts.get(key);
+  if (!a || now - a.first > rule.windowMs) a = { count: 0, first: now, lockUntil: 0 };
+  a.count++;
+  if (a.count >= rule.max) a.lockUntil = now + rule.lockMs;
+  attempts.set(key, a);
+}
+const tooMany = (ms, what = '로그인 시도') => fail(429, `${what}가 너무 많습니다. ${Math.max(1, Math.ceil(ms / 60e3))}분 후에 다시 시도하세요.`);
+setInterval(() => { const now = Date.now(); for (const [k, a] of attempts) if (a.lockUntil < now && now - a.first > 2 * 60 * 60e3) attempts.delete(k); }, 10 * 60e3).unref();
+
+// ---------- 비밀번호 재설정 링크 ----------
+const RESET_HOURS = 24;
+const sha256 = (t) => crypto.createHash('sha256').update(t).digest('hex');
+function createResetToken(userId, createdBy) {
+  const token = crypto.randomBytes(24).toString('base64url');
+  run('DELETE FROM password_resets WHERE user_id = ? AND used_at IS NULL', userId); // 이전 링크는 무효
+  const expires = new Date(Date.now() + RESET_HOURS * 3600e3).toISOString();
+  run('INSERT INTO password_resets (token_hash, user_id, created_by, expires_at) VALUES (?, ?, ?, ?)', sha256(token), userId, createdBy || null, expires);
+  return { token, expires_at: expires };
+}
+function findReset(token) {
+  const r = one(`SELECT r.*, u.email, u.name FROM password_resets r JOIN users u ON u.id = r.user_id WHERE r.token_hash = ?`, sha256(String(token || '')));
+  if (!r || r.used_at || r.expires_at < new Date().toISOString()) fail(404, '만료되었거나 이미 사용한 링크입니다. 관리자에게 새 링크를 요청하세요.');
+  return r;
+}
+const maskEmail = (e) => e.replace(/^(.{1,2})[^@]*(@.*)$/, (_, a, b) => a + '***' + b);
 
 function newSession(userId) {
   const token = crypto.randomBytes(32).toString('hex');
@@ -327,7 +375,10 @@ const route = (method, pattern, handler, opts = {}) => {
 };
 
 // auth
-route('POST', '/api/auth/signup', ({ body }) => {
+route('POST', '/api/auth/signup', ({ req, body }) => {
+  const ipKey = 'signup:' + clientIp(req);
+  const wait = lockedFor(ipKey); if (wait) tooMany(wait, '가입 시도');
+  bump(ipKey, LIMITS.signup);
   const email = normEmail(body.email);
   const name = str(body.name, 50);
   const pw = String(body.password || '');
@@ -339,10 +390,43 @@ route('POST', '/api/auth/signup', ({ body }) => {
   return { token: newSession(Number(r.lastInsertRowid)) };
 }, { public: true });
 
-route('POST', '/api/auth/login', ({ body }) => {
-  const u = one('SELECT * FROM users WHERE email = ?', normEmail(body.email));
-  if (!u || !checkPw(String(body.password || ''), u.pw_hash)) fail(401, '이메일 또는 비밀번호가 올바르지 않습니다.');
+route('POST', '/api/auth/login', ({ req, body }) => {
+  const email = normEmail(body.email);
+  const eKey = 'login:' + email, iKey = 'loginip:' + clientIp(req);
+  const wait = Math.max(lockedFor(eKey), lockedFor(iKey));
+  if (wait) tooMany(wait);
+  const u = one('SELECT * FROM users WHERE email = ?', email);
+  if (!u || !checkPw(String(body.password || ''), u.pw_hash)) {
+    bump(eKey, LIMITS.email); bump(iKey, LIMITS.ip);
+    const left = LIMITS.email.max - (attempts.get(eKey)?.count || 0);
+    if (lockedFor(eKey)) tooMany(lockedFor(eKey));
+    fail(401, `이메일 또는 비밀번호가 올바르지 않습니다.${left > 0 && left <= 2 ? ` (${left}번 더 틀리면 ${LIMITS.email.lockMs / 60e3}분 동안 로그인할 수 없습니다)` : ''}`);
+  }
+  attempts.delete(eKey);
   return { token: newSession(u.id) };
+}, { public: true });
+
+// 재설정 링크 확인 / 새 비밀번호 저장 (로그인 없이)
+route('GET', '/api/reset/:token', ({ req, params }) => {
+  const key = 'reset:' + clientIp(req);
+  const wait = lockedFor(key); if (wait) tooMany(wait, '요청');
+  try { const r = findReset(params.token); return { email: maskEmail(r.email), name: r.name, expires_at: r.expires_at }; }
+  catch (e) { bump(key, LIMITS.reset); throw e; }
+}, { public: true });
+route('POST', '/api/reset/:token', ({ req, params, body }) => {
+  const key = 'reset:' + clientIp(req);
+  const wait = lockedFor(key); if (wait) tooMany(wait, '요청');
+  let r;
+  try { r = findReset(params.token); } catch (e) { bump(key, LIMITS.reset); throw e; }
+  const pw = String(body.password || '');
+  if (pw.length < 6) fail(400, '비밀번호는 6자 이상이어야 합니다.');
+  tx(() => {
+    run('UPDATE users SET pw_hash = ? WHERE id = ?', hashPw(pw), r.user_id);
+    run("UPDATE password_resets SET used_at = datetime('now') WHERE token_hash = ?", r.token_hash);
+    run('DELETE FROM sessions WHERE user_id = ?', r.user_id); // 다른 기기 로그인도 모두 끊음
+  });
+  attempts.delete('login:' + r.email);
+  return { ok: true, email: r.email };
 }, { public: true });
 
 route('POST', '/api/auth/logout', ({ req }) => {
@@ -363,7 +447,7 @@ route('GET', '/api/me', ({ user }) => {
   return { user, teams, invites };
 });
 
-route('PUT', '/api/me', ({ user, body }) => {
+route('PUT', '/api/me', ({ req, user, body }) => {
   const name = str(body.name, 50);
   if (name) run('UPDATE users SET name = ? WHERE id = ?', name, user.id);
   if (body.new_password) {
@@ -371,6 +455,8 @@ route('PUT', '/api/me', ({ user, body }) => {
     if (!checkPw(String(body.password || ''), u.pw_hash)) fail(400, '현재 비밀번호가 올바르지 않습니다.');
     if (String(body.new_password).length < 6) fail(400, '비밀번호는 6자 이상이어야 합니다.');
     run('UPDATE users SET pw_hash = ? WHERE id = ?', hashPw(String(body.new_password)), user.id);
+    const cur = /^Bearer (\w+)$/.exec(req.headers.authorization || '')?.[1];
+    run('DELETE FROM sessions WHERE user_id = ? AND token != ?', user.id, cur || ''); // 다른 기기는 로그아웃
   }
   return { ok: true };
 });
@@ -566,6 +652,19 @@ T('PUT', '/members/:uid', (ctx) => {
   }
   run('UPDATE memberships SET role = ? WHERE team_id = ? AND user_id = ?', role, ctx.teamId, uid);
   return { ok: true };
+});
+// 비밀번호 재설정 링크 발급: 소유자는 관리자·멤버, 관리자는 멤버만. 본인과 다른 팀의 관리자 이상은 안 됨.
+T('POST', '/members/:uid/reset-link', (ctx) => {
+  requireRole(ctx, 'manager');
+  const uid = int(ctx.params.uid);
+  if (uid === ctx.user.id) fail(400, '내 비밀번호는 내 계정에서 바꾸세요.');
+  const target = membership(ctx.teamId, uid);
+  if (!target) fail(404, '멤버를 찾을 수 없습니다.');
+  if (ROLE_RANK[target.role] >= ROLE_RANK[ctx.role]) fail(403, '나보다 권한이 같거나 높은 멤버의 비밀번호는 재설정할 수 없습니다.');
+  const elsewhere = one("SELECT COUNT(*) AS c FROM memberships WHERE user_id = ? AND team_id != ? AND role IN ('owner', 'manager')", uid, ctx.teamId).c;
+  if (elsewhere) fail(403, '다른 팀의 소유자·관리자인 계정은 여기서 재설정할 수 없습니다. 그 팀에서 요청하세요.');
+  const u = one('SELECT email, name FROM users WHERE id = ?', uid);
+  return { ...createResetToken(uid, ctx.user.id), email: u.email, name: u.name, hours: RESET_HOURS };
 });
 T('DELETE', '/members/:uid', (ctx) => {
   const uid = int(ctx.params.uid);
@@ -1200,4 +1299,4 @@ const server = http.createServer(async (req, res) => {
 if (require.main === module) {
   server.listen(PORT, () => console.log(`StockBox running → http://localhost:${PORT}`));
 }
-module.exports = { server, db, hashPw, createTransaction, insertProduct };
+module.exports = { server, db, hashPw, createTransaction, insertProduct, createResetToken };

@@ -746,3 +746,9 @@ button.m-item:focus-visible { outline-offset: -2px; }
   .modal .om-tbl td:nth-child(4) .qty-input { width: 100% !important; }
   .modal .table-wrap { margin: 0; border: 0; box-shadow: none; }
 }
+/* 비밀번호 재설정 */
+.auth-forgot { margin: 12px 0 0; text-align: center; font-size: 13px; }
+.code-line { margin: 10px 0 0; padding: 10px 12px; background: var(--bg-2); border: 1px solid var(--line); border-radius: 8px; font-size: 13px; white-space: pre-wrap; word-break: break-all; }
+.copy-row { display: flex; gap: 8px; }
+.copy-row .input { flex: 1; min-width: 0; }
+.warn-note { margin: 12px 0 0; padding: 10px 12px; border-radius: 8px; background: #fff4e0; color: #8a4b00; font-size: 13px; line-height: 1.6; }

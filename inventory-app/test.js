@@ -141,6 +141,23 @@ server.listen(0, async () => {
     assert.equal((await call('POST', `/t/${tid}/transactions`, { type: 'in', location_id: loc1, items: [{ product_id: pid, qty: 2.5 }] }, a)).status, 400);
     assert.equal((await call('POST', `/t/${tid}/orders`, { kind: 'purchase', items: [{ product_id: op, qty: 1.5 }] }, a)).status, 400);
     assert.equal((await call('POST', `/t/${tid}/orders`, { kind: 'purchase', items: [{ product_id: op, qty: 1, unit_price: -100 }] }, a)).status, 400);
+    // 로그인 시도 제한: 5번 틀리면 잠김 (맞는 비밀번호도 잠금 동안 거부)
+    await call('POST', '/auth/signup', { email: 'lock@x.com', name: 'L', password: 'secret1' });
+    for (let i = 0; i < 4; i++) assert.equal((await call('POST', '/auth/login', { email: 'lock@x.com', password: 'nope!!' })).status, 401);
+    assert.equal((await call('POST', '/auth/login', { email: 'lock@x.com', password: 'nope!!' })).status, 429);
+    assert.equal((await call('POST', '/auth/login', { email: 'lock@x.com', password: 'secret1' })).status, 429);
+    // 비밀번호 재설정 링크: 소유자 → 멤버 B
+    assert.equal((await call('POST', `/t/${tid}/members/${me.user.id}/reset-link`, null, b)).status, 403);
+    const aId = (await call('GET', '/me', null, a)).body.user.id;
+    assert.equal((await call('POST', `/t/${tid}/members/${aId}/reset-link`, null, a)).status, 400);
+    const rl = (await call('POST', `/t/${tid}/members/${me.user.id}/reset-link`, null, a)).body;
+    assert.ok(rl.token && rl.email === 'b@x.com');
+    assert.equal((await call('GET', `/reset/${rl.token}`)).body.name, 'B');
+    assert.equal((await call('POST', `/reset/${rl.token}`, { password: '123' })).status, 400);
+    assert.equal((await call('POST', `/reset/${rl.token}`, { password: 'newpass1' })).status, 200);
+    assert.equal((await call('GET', '/me', null, b)).status, 401);
+    assert.equal((await call('POST', `/reset/${rl.token}`, { password: 'again11' })).status, 404);
+    assert.equal((await call('POST', '/auth/login', { email: 'b@x.com', password: 'newpass1' })).status, 200);
     console.log('✓ all API tests passed');
   } catch (e) { console.error('✗', e); process.exitCode = 1; }
   server.close(); fs.rmSync(dir, { recursive: true, force: true });

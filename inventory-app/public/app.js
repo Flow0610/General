@@ -285,6 +285,8 @@ async function render() {
   $$('.overlay').forEach((o) => o.remove());
   const path = location.hash.slice(1) || '/';
   try {
+    const rm = /^\/reset\/([\w-]+)/.exec(path);
+    if (rm) return renderReset(rm[1]);
     const jm = /^\/join\/([\w-]+)/.exec(path);
     if (jm) localStorage.setItem('sb_join', jm[1]);
     if (!store.token) {
@@ -320,9 +322,18 @@ function renderAuth(mode) {
     <div class="field"><label>비밀번호</label><input class="input" name="password" type="password" autocomplete="${signup ? 'new-password' : 'current-password'}" placeholder="${signup ? '6자 이상' : ''}"></div>
     <div class="error-msg" role="alert"></div>
     <button class="btn btn-primary btn-lg btn-block">${signup ? '가입하기' : '로그인'}</button>
+    ${signup ? '' : '<div class="auth-forgot"><button type="button" class="link" id="forgot">비밀번호를 잊으셨나요?</button></div>'}
     <div class="auth-foot">${signup ? '이미 계정이 있나요? <a class="link" href="#/login">로그인</a>' : '계정이 없나요? <a class="link" href="#/signup">회원가입</a>'}</div>
   </form></div>`;
   const f = $('form', view());
+  $('#forgot', f)?.addEventListener('click', () => modal({
+    title: '비밀번호를 잊으셨나요?',
+    body: `<p style="margin:0 0 12px;line-height:1.7">팀의 <b>소유자나 관리자</b>에게 비밀번호 재설정 링크를 요청하세요.
+      소유자·관리자는 <b>설정 › 멤버 설정</b>에서 링크를 만들 수 있습니다.</p>
+      <p style="margin:0;line-height:1.7" class="muted">팀 소유자 본인이라면, 서버를 실행하는 PC의 StockBox 폴더에서 아래 명령을 실행하면 재설정 링크가 나옵니다.</p>
+      <pre class="code-line">node reset-password.js 내이메일@example.com</pre>`,
+    foot: '<button class="btn btn-primary" data-close>확인</button>',
+  }));
   f.onsubmit = async (e) => {
     e.preventDefault();
     const body = Object.fromEntries(new FormData(f));
@@ -2073,16 +2084,21 @@ async function pageMembers(el) {
   S.members = mem.members;
   el.innerHTML = `${pageHead('멤버 설정', '설정')}<div class="settings" style="max-width:900px">
     ${can('manager') ? `<button class="btn btn-primary" id="m-invite" style="margin-bottom:16px">${icon('plus')} 멤버 초대</button>` : ''}
-    <div class="table-wrap"><table class="tbl" style="min-width:560px"><thead><tr><th>이름</th><th style="width:130px">권한</th><th></th><th style="width:90px"></th></tr></thead><tbody>
+    <div class="table-wrap"><table class="tbl" style="min-width:560px"><thead><tr><th>이름</th><th style="width:130px">권한</th><th></th><th></th></tr></thead><tbody>
     ${mem.members.map((u) => `<tr><td><div style="display:flex;align-items:center;gap:10px">${avatarHTML(u, 'tabindex="-1" style="cursor:default;width:30px;height:30px;font-size:12px"')}
         <div><div style="color:var(--text)">${esc(u.name)}${u.id === S.me.user.id ? ' <span class="badge gray">나</span>' : ''}</div><div class="muted" style="font-size:12px">${esc(u.email)}</div></div></div></td>
       <td>${can('owner') ? `<select class="input" data-role="${u.id}" style="height:32px">${['owner', 'manager', 'member'].map((k) => `<option value="${k}" ${u.role === k ? 'selected' : ''}>${ROLE_LABEL[k]}</option>`).join('')}</select>` : `<span class="badge gray">${ROLE_LABEL[u.role]}</span>`}</td>
       <td class="muted" style="white-space:normal">${ROLE_DESC[u.role]}</td>
-      <td style="text-align:right">${u.id === S.me.user.id ? '<button class="btn btn-sm btn-danger" data-leave>나가기</button>' : can('owner') ? `<button class="btn btn-sm btn-danger" data-rm="${u.id}">제거</button>` : ''}</td></tr>`).join('')}
+      <td style="text-align:right;white-space:nowrap">${u.id !== S.me.user.id && can('manager') && ROLE_RANK[u.role] < ROLE_RANK[S.team.role] ? `<button class="btn btn-sm" data-reset="${u.id}">비밀번호 재설정</button> ` : ''}${u.id === S.me.user.id ? '<button class="btn btn-sm btn-danger" data-leave>나가기</button>' : can('owner') ? `<button class="btn btn-sm btn-danger" data-rm="${u.id}">제거</button>` : ''}</td></tr>`).join('')}
     </tbody></table></div>
     ${mem.invites.length ? `<h3 style="margin:28px 0 8px;font-size:15px">대기 중인 초대</h3>${mem.invites.map((i) => `<div class="member-row"><div class="m-info"><div>${esc(i.email)}</div><div class="m-email">${ROLE_LABEL[i.role]} · ${fmtDate(i.created_at.replace(' ', 'T') + 'Z')}</div></div>
       ${can('manager') ? `<button class="btn btn-sm" data-cancel="${i.id}">초대 취소</button>` : ''}</div>`).join('')}` : ''}</div>`;
   $('#m-invite', el)?.addEventListener('click', () => inviteModal(() => pageMembers(el)));
+  $$('[data-reset]', el).forEach((b) => (b.onclick = async () => {
+    const u = mem.members.find((x) => x.id === +b.dataset.reset);
+    if (!(await confirmBox(`${esc(u.name)}님의 비밀번호 재설정 링크를 만들까요?<br><span class="muted">링크를 연 사람이 새 비밀번호를 정할 수 있습니다. 본인에게만 전달하세요.</span>`, { ok: '링크 만들기' }))) return;
+    try { resetLinkModal(await tapi('POST', `/members/${u.id}/reset-link`)); } catch (e) { errToast(e); }
+  }));
   $$('[data-role]', el).forEach((s) => (s.onchange = async () => {
     try { await tapi('PUT', `/members/${s.dataset.role}`, { role: s.value }); toast('권한을 변경했습니다.'); S.team = await tapi('GET', ''); pageMembers(el); } catch (e) { errToast(e); pageMembers(el); }
   }));
@@ -2389,6 +2405,58 @@ function inviteModal(after) {
       }));
     },
   });
+}
+function resetLinkModal(r) {
+  const url = `${location.origin}/#/reset/${r.token}`;
+  const local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+  modal({
+    title: '비밀번호 재설정 링크',
+    body: `<p style="margin:0 0 12px;line-height:1.7"><b>${esc(r.name)}</b>님(${esc(r.email)})에게 카카오톡이나 문자로 이 링크를 보내 주세요.
+      링크를 열면 새 비밀번호를 정할 수 있습니다.</p>
+      <div class="copy-row"><input class="input" id="rl-url" readonly value="${esc(url)}" aria-label="재설정 링크"><button class="btn btn-primary" id="rl-copy">${icon('export')} 복사</button></div>
+      <p class="muted" style="margin:10px 0 0;font-size:13px;line-height:1.6">${fmtDT(r.expires_at)}까지 한 번만 쓸 수 있습니다. 새 링크를 만들면 이 링크는 쓸 수 없게 됩니다.</p>
+      ${local ? '<p class="warn-note">지금 주소가 localhost라서 다른 기기에서는 이 링크가 열리지 않습니다. 보낼 때 localhost 부분을 직원이 접속하는 주소(예: 192.168.0.10:3000)로 바꿔 주세요.</p>' : ''}`,
+    foot: '<button class="btn" data-close>닫기</button>',
+    onMount: (m) => {
+      const inp = $('#rl-url', m);
+      inp.onfocus = () => inp.select();
+      $('#rl-copy', m).onclick = async () => {
+        try { await navigator.clipboard.writeText(inp.value); toast('링크를 복사했습니다.'); }
+        catch { inp.focus(); inp.select(); document.execCommand?.('copy') ? toast('링크를 복사했습니다.') : toast('링크를 길게 눌러 복사하세요.'); }
+      };
+    },
+  });
+}
+async function renderReset(token) {
+  view().innerHTML = `<div class="auth-wrap"><div class="auth-card"><div class="brand"><div class="brand-logo">${BOLT}</div>StockBox</div><div class="empty">확인하는 중…</div></div></div>`;
+  let info;
+  try { info = await api('GET', `/reset/${token}`); } catch (e) {
+    $('.auth-card').innerHTML = `<div class="brand"><div class="brand-logo">${BOLT}</div>StockBox</div><h1>링크를 쓸 수 없습니다</h1>
+      <p class="sub">${esc(e.message)}</p><a class="btn btn-primary btn-lg btn-block" href="#/login">로그인 화면으로</a>`;
+    return;
+  }
+  $('.auth-card').outerHTML = `<form class="auth-card" novalidate><div class="brand"><div class="brand-logo">${BOLT}</div>StockBox</div>
+    <h1>새 비밀번호 정하기</h1><p class="sub"><b>${esc(info.name)}</b> (${esc(info.email)}) 계정의 새 비밀번호를 입력하세요.</p>
+    <div class="field"><label for="rp-1">새 비밀번호</label><input class="input" id="rp-1" type="password" autocomplete="new-password" placeholder="6자 이상"></div>
+    <div class="field"><label for="rp-2">새 비밀번호 확인</label><input class="input" id="rp-2" type="password" autocomplete="new-password"></div>
+    <div class="error-msg" role="alert"></div>
+    <button class="btn btn-primary btn-lg btn-block">비밀번호 바꾸기</button>
+    <div class="auth-foot"><a class="link" href="#/login">로그인 화면으로</a></div></form>`;
+  const f = $('form', view());
+  $('#rp-1', f).focus();
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const a = $('#rp-1', f).value, b = $('#rp-2', f).value;
+    const err = a.length < 6 ? '비밀번호는 6자 이상이어야 합니다.' : a !== b ? '두 비밀번호가 다릅니다.' : '';
+    if (err) { $('.error-msg', f).textContent = err; return; }
+    const btn = $('button.btn-primary', f); btn.disabled = true;
+    try {
+      await api('POST', `/reset/${token}`, { password: a });
+      store.token = null; S.me = null; S.teamId = null; S._loadedTeam = null;
+      toast('비밀번호를 바꿨습니다. 새 비밀번호로 로그인하세요.');
+      go('/login');
+    } catch (er) { $('.error-msg', f).textContent = er.message; btn.disabled = false; }
+  };
 }
 async function renderJoin(token) {
   let info;
