@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "inventory-app/public/styles.css"
+        ],
+        "createdAt": "2026-12-01T12:44:08.957Z",
+        "reason": "user chose to keep v8 unchanged (reverted v9); the only match is the 1px divider between the two halves of the split '제품 추가 ▾' button, not an accent bar"
+      }
+    ]
+  }
+}
