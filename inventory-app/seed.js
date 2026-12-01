@@ -33,4 +33,14 @@ for (let n = 14; n >= 0; n--) {
   createTransaction(ctx(staff), { type: 'out', location_id: locs[n % 2], partner_id: cus, date: day(n, 11), items: pick.slice(0, 3).map((p, i) => ({ product_id: p, qty: 1 + ((n + i) % 4) })), allow_negative: true });
 }
 createTransaction(ctx(staff), { type: 'adjust', location_id: locs[0], date: day(2), memo: '재고 실사', items: [{ product_id: pids[1], qty: 5 }] });
+// 구매·판매 주문서 예시 (API 핸들러와 같은 규칙으로 직접 기록)
+const po = (no, status, d, items, done) => {
+  const oid = Number(run(`INSERT INTO orders (team_id, kind, no, status, partner_id, order_date, due_date, user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    teamId, no.startsWith('PO') ? 'purchase' : 'sale', no, status, no.startsWith('PO') ? sup : cus, day(d).slice(0, 10), day(d - 7).slice(0, 10), owner).lastInsertRowid);
+  items.forEach(([pi, qty, price], i) => run('INSERT INTO order_items (order_id, product_id, product_name, qty, unit_price, done_qty, sort) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    oid, pids[pi], get('SELECT name FROM products WHERE id = ?', pids[pi]).name, qty, price, done ? done[i] : 0, i));
+};
+po('PO-0001', 'open', 3, [[0, 100, 2500], [2, 50, 2500], [4, 50, 2500]]);
+po('PO-0002', 'draft', 1, [[1, 30, 3000], [3, 30, 3000]]);
+po('SO-0001', 'open', 1, [[0, 10, 5900], [1, 5, 6900]]);
 console.log('데모 데이터 생성 완료: owner@demo.com / staff@demo.com (비밀번호 demo1234)');

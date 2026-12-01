@@ -617,3 +617,35 @@ svg.caret-sm { width: 14px; height: 14px; }
 .team-switch .team-logo { width: 22px; height: 22px; flex: none; }
 .team-icon { overflow: hidden; }
 @media (max-width: 900px) { .ts-info { flex-direction: column-reverse; } .ts-hint { margin-left: 0; } .ts .set-row { grid-template-columns: 1fr; } }
+
+/* ---------- v8: 구매 & 판매, 매출 분석 ---------- */
+.tab-n { font-size: 12px; color: var(--text-3); margin-left: 2px; }
+.tab.active .tab-n { color: var(--primary); }
+.orders-tbl td.o-prod { max-width: 280px; overflow: hidden; text-overflow: ellipsis; }
+.page-head h1 .badge { vertical-align: middle; margin-left: 6px; }
+.order-view .page-head .btn { margin-left: 6px; }
+.order-grid { display: grid; grid-template-columns: 1fr 320px; gap: 16px; margin-bottom: 20px; }
+.order-grid .kv { margin-bottom: 0; }
+.order-sum > div:not(.progress) { display: flex; justify-content: space-between; padding: 6px 0; color: var(--text-2); }
+.order-sum b { color: var(--text); font-variant-numeric: tabular-nums; }
+.order-sum .total { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 12px !important; }
+.order-sum .total b { font-size: 20px; }
+.progress { height: 6px; background: var(--line-2); border-radius: 3px; overflow: hidden; margin-top: 12px; }
+.progress i { display: block; height: 100%; background: var(--primary); border-radius: 3px; }
+.tbl tfoot td { height: 48px; padding: 0 12px; font-weight: 600; color: var(--text); background: var(--bg-2); white-space: nowrap; }
+.sec-title { margin: 28px 0 10px; font-size: 16px; }
+.order-form .items-table .col-amt { width: 150px; text-align: right; font-variant-numeric: tabular-nums; }
+.order-form .tx-head h1 { color: var(--accent); }
+.kpis-6 { grid-template-columns: repeat(6, 1fr); }
+.kpis-6 .k-val { font-size: 20px; }
+@media (max-width: 1200px) { .kpis-6 { grid-template-columns: repeat(3, 1fr); } }
+@media (max-width: 900px) {
+  .order-grid { grid-template-columns: 1fr; }
+  .kpis-6 { grid-template-columns: 1fr 1fr; }
+  .order-view .page-head { flex-wrap: wrap; gap: 6px; }
+  .order-view .page-head .btn { margin-left: 0; }
+  .order-form .items-table .col-qty, .order-form .items-table .col-amt { width: auto; }
+  .order-form .items-table .qty-input { width: 80px; }
+}
+.modal .tbl { min-width: 0; }
+.badge.st-partial { background: #eaf0ff; color: var(--in); }
