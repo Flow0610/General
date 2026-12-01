@@ -68,11 +68,12 @@ const ICON_PATHS = {
   pin: '<path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>',
   cart: '<path d="M3 4h2l2.4 11.2a1 1 0 0 0 1 .8h9.2a1 1 0 0 0 1-.8L20 8H6.2"/><circle cx="9" cy="20" r="1.3"/><circle cx="17" cy="20" r="1.3"/>',
   doc: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>',
+  copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
   camera: '<path d="M4 8h3l1.5-2h7L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
   partner: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M21.5 20a6.5 6.5 0 0 0-4-6"/>',
 };
 const icon = (n, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24">${ICON_PATHS[n] || ''}</svg>`;
-const BOLT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8M12 13v8"/></svg>';
+const BRAND_MARK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8M12 13v8"/></svg>';
 const teamInitial = (name) => esc((name || '?').trim().charAt(0).toUpperCase());
 
 const TYPE = {
@@ -314,7 +315,7 @@ async function render() {
 function renderAuth(mode) {
   const signup = mode === 'signup';
   view().innerHTML = `<div class="auth-wrap"><form class="auth-card" novalidate>
-    <div class="brand"><div class="brand-logo">${BOLT}</div>StockBox</div>
+    <div class="brand"><div class="brand-logo">${BRAND_MARK}</div>StockBox</div>
     <h1>${signup ? '회원가입' : '로그인'}</h1>
     <p class="sub">${signup ? '이메일로 가입하고 팀과 함께 재고를 관리하세요.' : '이메일과 비밀번호로 로그인하세요.'}</p>
     ${signup ? '<div class="field"><label>이름</label><input class="input" name="name" autocomplete="name" placeholder="홍길동"></div>' : ''}
@@ -337,7 +338,7 @@ function renderAuth(mode) {
   f.onsubmit = async (e) => {
     e.preventDefault();
     const body = Object.fromEntries(new FormData(f));
-    const missing = signup && !String(body.name || '').trim() ? '이름을 입력하세요.' : !String(body.email || '').trim() ? '이메일을 입력하세요.' : !body.password ? '비밀번호를 입력하세요.' : '';
+    const missing = signup && !String(body.name || '').trim() ? '이름을 입력하세요.' : !String(body.email || '').trim() ? '이메일을 입력하세요.' : !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(body.email).trim()) ? '이메일 주소 형식이 올바르지 않습니다. (예: name@company.com)' : !body.password ? '비밀번호를 입력하세요.' : '';
     if (missing) { $('.error-msg', f).textContent = missing; return; }
     const btn = $('button', f); btn.disabled = true;
     try {
@@ -379,7 +380,7 @@ async function renderTeams() {
     <div class="teams-head"><h1>팀을 선택하세요.</h1>
       <button class="btn btn-primary" id="new-team">${icon('plus')} 새 팀 추가</button>${avatarHTML(user, 'id="me-btn"')}</div>
     ${invites.length ? `<div class="section-label">받은 초대</div>${invites.map((i) => `
-      <div class="team-card invite-card"><div class="team-icon">${BOLT}</div>
+      <div class="team-card invite-card"><div class="team-icon">${BRAND_MARK}</div>
         <div style="flex:1"><div class="t-name">${esc(i.team_name)} <span class="badge gray">${ROLE_LABEL[i.role]}</span></div>
         <div class="t-meta">${esc(i.invited_by_name || '팀')}님이 초대했습니다.</div></div>
         <button class="btn btn-sm" data-decline="${i.id}">거절</button><button class="btn btn-sm btn-primary" data-accept="${i.id}">수락</button></div>`).join('')}
@@ -747,7 +748,7 @@ function pageTx(el, type) {
     }).join('');
     const noProducts = !S.products.length ? `<tr><td colspan="5"><div class="empty" style="padding:28px 12px">등록된 제품이 없습니다. <a class="link" href="#/t/${S.teamId}/inventory">제품 목록</a>에서 먼저 제품을 추가하세요.</div></td></tr>` : '';
     $('#items', el).innerHTML = rows + noProducts + `<tr class="search-row"><td class="col-x col-pad"></td><td colspan="4"><div class="prod-search">${icon('search')}
-      <input class="input" id="psearch" placeholder="제품 검색 (이름, SKU, 바코드)" autocomplete="off"><div class="dropdown hidden" id="pdrop"></div></div></td></tr>`;
+      <input class="input" id="psearch" placeholder="제품명·바코드·브랜드 등으로 검색, Enter로 추가" autocomplete="off"><div class="dropdown hidden" id="pdrop"></div></div></td></tr>`;
     bindSearch();
     summary();
   };
@@ -965,7 +966,15 @@ async function pageHistory(el) {
   let rows;
   try { rows = await fetchHistory(); } catch (e) { return errToast(e); }
   const list = $('#h-items', el);
-  if (!rows.length) { list.innerHTML = `<div class="empty">${icon('history')}<div>내역이 없습니다.</div></div>`; return; }
+  if (!rows.length) {
+    const filtered = H.period !== 'all' || ['type', 'location', 'user', 'partner'].some((k) => H[k]);
+    list.innerHTML = filtered
+      ? `<div class="empty">${icon('history')}<div>조건에 맞는 내역이 없습니다.</div><div class="empty-actions"><button class="btn" id="h-empty-reset">전체 기간·필터 해제</button></div></div>`
+      : `<div class="empty">${icon('history')}<div>아직 기록이 없습니다.<br>입고나 출고를 기록하면 여기에 쌓입니다.</div>
+        <div class="empty-actions"><a class="btn" href="#/t/${S.teamId}/in">입고 기록</a><a class="btn" href="#/t/${S.teamId}/out">출고 기록</a></div></div>`;
+    $('#h-empty-reset', el)?.addEventListener('click', () => { Object.assign(H, { period: 'all', type: '', location: '', user: '', partner: '' }); pageHistory(el); });
+    return;
+  }
   list.innerHTML = rows.map((t) => {
     const T = TYPE[t.type];
     const locs = t.type === 'move' ? `${esc(t.location_name || '')} <span class="muted">→</span> ${esc(t.to_location_name || '')}` : esc(t.location_name || '');
@@ -1219,7 +1228,7 @@ function pageProducts(el) {
       ${attrs.map((a) => th('a' + a.id, a.name)).join('')}${th('safety', '안전재고', 'safety_stock')}${th('total', '총 수량', 'total', 'num')}
       ${colOn('locs') ? S.locations.map((l) => `<th class="num">${esc(l.name)}</th>`).join('') : ''}${th('created', '생성일', 'created_at')}</tr></thead>
       <tbody>${view.map((p) => `<tr class="${S.prodSel.has(p.id) ? 'selected' : ''}" data-id="${p.id}"><td class="chk"><input type="checkbox" data-sel="${p.id}" ${S.prodSel.has(p.id) ? 'checked' : ''}></td>
-        ${colOn('image') ? `<td>${p.image ? `<img class="thumb" src="${esc(p.image)}">` : '<div class="thumb"></div>'}</td>` : ''}<td class="name-cell split"><a class="p-name-link" data-edit="${p.id}">${esc(p.name)}</a></td>
+        ${colOn('image') ? `<td>${p.image ? `<img class="thumb" src="${esc(p.image)}" alt="">` : S.products.some((x) => x.image) ? '<div class="thumb"></div>' : ''}</td>` : ''}<td class="name-cell split"><a class="p-name-link" data-edit="${p.id}">${esc(p.name)}</a></td>
         ${colOn('sku') ? `<td>${esc(p.sku)}</td>` : ''}${colOn('barcode') ? `<td>${esc(p.barcode)}</td>` : ''}${colOn('cost') ? `<td>${won(p.cost)}</td>` : ''}${colOn('price') ? `<td>${won(p.price)}</td>` : ''}
         ${colOn('brand') ? `<td>${esc(p.brand)}</td>` : ''}${colOn('category') ? `<td>${esc(p.category)}</td>` : ''}${attrs.map((a) => (colOn('a' + a.id) ? `<td>${esc(p.attrs?.[a.id] || '')}</td>` : '')).join('')}
         ${colOn('safety') ? `<td>${fmtNum(p.safety_stock)}</td>` : ''}${colOn('total') ? `<td class="num qty-strong">${fmtNum(p.total)}</td>` : ''}
@@ -1567,7 +1576,7 @@ const partnersFor = (kind) => S.partners.filter((p) => p.kind === 'both' || p.ki
 
 // 제품 검색 입력 (드롭다운) — 주문서 작성용
 function productPicker(box, { onPick, meta = () => '' }) {
-  box.innerHTML = `<div class="prod-search">${icon('search')}<input class="input" placeholder="제품 검색 (이름, SKU, 바코드) · Enter로 추가" autocomplete="off"><div class="dropdown hidden"></div></div>`;
+  box.innerHTML = `<div class="prod-search">${icon('search')}<input class="input" placeholder="제품명·바코드·브랜드 등으로 검색, Enter로 추가" autocomplete="off"><div class="dropdown hidden"></div></div>`;
   const inp = $('input', box), drop = $('.dropdown', box);
   let hl = 0, results = [], moved = false;
   const show = () => {
@@ -1672,7 +1681,7 @@ async function pageOrder(el, page, sub) {
       <tfoot><tr><td>합계</td><td class="num">${fmtNum(tot.qty)}</td><td class="num">${fmtNum(tot.done)}</td><td class="num">${fmtNum(tot.qty - tot.done)}</td><td class="num">${fmtNum(tot.ret)}</td><td></td><td class="num"><b>${won(o.amount)}</b></td></tr></tfoot></table></div>
     <h2 class="sec-title">${K.done}·반품 내역</h2>
     ${o.transactions.length ? `<div class="table-wrap"><table class="tbl"><thead><tr><th>일시</th><th>구분</th><th>위치</th><th class="num">수량</th><th>작성자</th></tr></thead><tbody>
-      ${o.transactions.map((t) => `<tr class="clickable" data-tx="${t.id}"><td>${fmtDT(t.date)}</td><td><span class="badge ${t.order_role === 'return' ? 'red' : ''}">${t.order_role === 'return' ? '반품' : K.done}</span></td>
+      ${o.transactions.map((t) => `<tr class="clickable" data-tx="${t.id}"><td>${fmtDT(t.date)}</td><td><span class="badge t-${t.type}">${t.order_role === 'return' ? '반품' : K.done}</span></td>
         <td>${esc(t.location_name || '-')}</td><td class="num">${fmtNum(t.total_qty)}</td><td>${esc(t.user_name || '')}</td></tr>`).join('')}</tbody></table></div>
       <p class="muted" style="font-size:13px">${can('manager') ? '' : '내역 삭제는 관리자만 할 수 있습니다. '}내역을 잘못 입력했다면 ${can('manager') ? '' : '관리자에게 '}히스토리에서 삭제${can('manager') ? '하세요' : '를 요청하세요'}. 삭제하면 재고와 이 ${K.doc}의 ${K.done} 수량이 함께 되돌려집니다.</p>`
       : `<div class="muted" style="padding:12px 0">${o.status === 'draft' ? `주문을 확정하면 ${K.done} 처리를 할 수 있습니다.` : `아직 ${K.done}된 내역이 없습니다.`}</div>`}</div>`;
@@ -2349,7 +2358,7 @@ async function pageStockAnalysis(el) {
       days_left: dOut ? Math.round((sum('current') / dOut) * 10) / 10 : null, in: sum('in'), out: outSum, daily_in: Math.round((sum('in') / data.days) * 100) / 100, daily_out: Math.round(dOut * 100) / 100 };
     $('#sa-sum', el).innerHTML = `<th class="split"><span class="muted">합계 · ${data.days}일</span><br>${fmtNum(list.length)}개 품목</th>${COLS.map(([k]) => `<th class="num">${fmt(agg[k])}</th>`).join('')}`;
     $$('[data-sort]', el).forEach((th) => th.classList.toggle('sorted', th.dataset.sort === F.sort.key));
-    $('#sa-body', el).innerHTML = list.map((r) => `<tr><td class="name-cell split"><div style="display:flex;gap:10px;align-items:center">${r.image ? `<img class="thumb" src="${esc(r.image)}">` : '<div class="thumb"></div>'}
+    $('#sa-body', el).innerHTML = list.map((r) => `<tr><td class="name-cell split"><div style="display:flex;gap:10px;align-items:center">${r.image ? `<img class="thumb" src="${esc(r.image)}" alt="">` : list.some((x) => x.image) ? '<div class="thumb"></div>' : ''}
       <div style="min-width:0"><div>${esc(r.name)}</div><div class="muted" style="font-size:12px;overflow:hidden;text-overflow:ellipsis">${esc(productSub(r))}</div></div></div></td>
       ${COLS.map(([k]) => `<td class="num ${k === 'current' ? 'qty-strong' : ''}">${fmt(r[k])}</td>`).join('')}</tr>`).join('') || '<tr><td colspan="9"><div class="empty">결과 없음</div></td></tr>';
   };
@@ -2413,7 +2422,7 @@ function resetLinkModal(r) {
     title: '비밀번호 재설정 링크',
     body: `<p style="margin:0 0 12px;line-height:1.7"><b>${esc(r.name)}</b>님(${esc(r.email)})에게 카카오톡이나 문자로 이 링크를 보내 주세요.
       링크를 열면 새 비밀번호를 정할 수 있습니다.</p>
-      <div class="copy-row"><input class="input" id="rl-url" readonly value="${esc(url)}" aria-label="재설정 링크"><button class="btn btn-primary" id="rl-copy">${icon('export')} 복사</button></div>
+      <div class="copy-row"><input class="input" id="rl-url" readonly value="${esc(url)}" aria-label="재설정 링크"><button class="btn btn-primary" id="rl-copy">${icon('copy')} 복사</button></div>
       <p class="muted" style="margin:10px 0 0;font-size:13px;line-height:1.6">${fmtDT(r.expires_at)}까지 한 번만 쓸 수 있습니다. 새 링크를 만들면 이 링크는 쓸 수 없게 됩니다.</p>
       ${local ? '<p class="warn-note">지금 주소가 localhost라서 다른 기기에서는 이 링크가 열리지 않습니다. 보낼 때 localhost 부분을 직원이 접속하는 주소(예: 192.168.0.10:3000)로 바꿔 주세요.</p>' : ''}`,
     foot: '<button class="btn" data-close>닫기</button>',
@@ -2428,14 +2437,14 @@ function resetLinkModal(r) {
   });
 }
 async function renderReset(token) {
-  view().innerHTML = `<div class="auth-wrap"><div class="auth-card"><div class="brand"><div class="brand-logo">${BOLT}</div>StockBox</div><div class="empty">확인하는 중…</div></div></div>`;
+  view().innerHTML = `<div class="auth-wrap"><div class="auth-card"><div class="brand"><div class="brand-logo">${BRAND_MARK}</div>StockBox</div><div class="empty">확인하는 중…</div></div></div>`;
   let info;
   try { info = await api('GET', `/reset/${token}`); } catch (e) {
-    $('.auth-card').innerHTML = `<div class="brand"><div class="brand-logo">${BOLT}</div>StockBox</div><h1>링크를 쓸 수 없습니다</h1>
+    $('.auth-card').innerHTML = `<div class="brand"><div class="brand-logo">${BRAND_MARK}</div>StockBox</div><h1>링크를 쓸 수 없습니다</h1>
       <p class="sub">${esc(e.message)}</p><a class="btn btn-primary btn-lg btn-block" href="#/login">로그인 화면으로</a>`;
     return;
   }
-  $('.auth-card').outerHTML = `<form class="auth-card" novalidate><div class="brand"><div class="brand-logo">${BOLT}</div>StockBox</div>
+  $('.auth-card').outerHTML = `<form class="auth-card" novalidate><div class="brand"><div class="brand-logo">${BRAND_MARK}</div>StockBox</div>
     <h1>새 비밀번호 정하기</h1><p class="sub"><b>${esc(info.name)}</b> (${esc(info.email)}) 계정의 새 비밀번호를 입력하세요.</p>
     <div class="field"><label for="rp-1">새 비밀번호</label><input class="input" id="rp-1" type="password" autocomplete="new-password" placeholder="6자 이상"></div>
     <div class="field"><label for="rp-2">새 비밀번호 확인</label><input class="input" id="rp-2" type="password" autocomplete="new-password"></div>
@@ -2463,7 +2472,7 @@ async function renderJoin(token) {
   try { info = await api('GET', `/join/${token}`); } catch (e) { toast(e.message, true); localStorage.removeItem('sb_join'); return go('/teams'); }
   localStorage.removeItem('sb_join');
   if (info.member) { toast('이미 참여한 팀입니다.'); return go(`/t/${info.team_id}/inventory`); }
-  view().innerHTML = `<div class="auth-wrap"><div class="auth-card"><div class="brand"><div class="brand-logo">${BOLT}</div>StockBox</div>
+  view().innerHTML = `<div class="auth-wrap"><div class="auth-card"><div class="brand"><div class="brand-logo">${BRAND_MARK}</div>StockBox</div>
     <h1>팀 초대</h1><p class="sub"><b>${esc(info.name)}</b> 팀에 멤버로 참여할까요?</p>
     <button class="btn btn-primary btn-lg btn-block" id="jn-ok">참여하기</button><button class="btn btn-block" style="margin-top:8px" id="jn-no">취소</button></div></div>`;
   $('#jn-ok').onclick = async () => { try { const r = await api('POST', `/join/${token}`); await loadMe(); toast('팀에 참여했습니다.'); go(`/t/${r.team_id}/inventory`); } catch (e) { errToast(e); } };
