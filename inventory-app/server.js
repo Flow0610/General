@@ -79,6 +79,14 @@ addColumn('teams', 'logo', "TEXT DEFAULT ''");
 addColumn('transactions', 'order_id', 'INTEGER');
 addColumn('transactions', 'order_role', 'TEXT');
 addColumn('tx_items', 'order_item_id', 'INTEGER');
+addColumn('transactions', 'edited_at', 'TEXT');
+addColumn('transactions', 'edited_by', 'INTEGER');
+// 기록 수정 이력: 누가 언제 무엇을 바꿨는지
+db.exec(`
+CREATE TABLE IF NOT EXISTS tx_edits (
+  id INTEGER PRIMARY KEY, tx_id INTEGER NOT NULL REFERENCES transactions(id) ON DELETE CASCADE,
+  user_id INTEGER, summary TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')));
+`);
 // 비밀번호 재설정 링크: 토큰 원문은 저장하지 않고 SHA-256만 보관
 db.exec(`
 CREATE TABLE IF NOT EXISTS password_resets (
@@ -278,7 +286,63 @@ function getTransaction(teamId, id) {
   if (!t) fail(404, '내역을 찾을 수 없습니다.');
   t.items = all(`SELECT i.*, pr.sku, pr.barcode FROM tx_items i LEFT JOIN products pr ON pr.id = i.product_id
                  WHERE i.tx_id = ? ORDER BY i.id`, t.id);
+  t.edits = all(`SELECT e.summary, e.created_at, u.name AS user_name FROM tx_edits e LEFT JOIN users u ON u.id = e.user_id
+                 WHERE e.tx_id = ? ORDER BY e.id`, t.id);
   return t;
+}
+
+// 기록 수정(관리자): 날짜·메모·거래처·제품별 수량. 수량을 바꾸면 그 차이만큼 재고를 다시 맞추고 이력을 남김.
+// 주문서에서 만든 기록은 수량을 바꿀 수 없음(주문서 입고/출고 수량과 어긋나므로).
+function editTransaction(ctx, id, b) {
+  const t = getTransaction(ctx.teamId, id);
+  const changes = [];
+  let date = t.date;
+  if (b.date) {
+    const d = new Date(b.date); if (isNaN(d)) fail(400, '날짜가 올바르지 않습니다.');
+    // 입력칸은 분 단위라 초가 다를 뿐이면 바뀐 것으로 보지 않음
+    if (Math.floor(d / 60000) !== Math.floor(new Date(t.date) / 60000)) { date = d.toISOString(); changes.push('날짜'); }
+  }
+  let memo = t.memo;
+  if (b.memo !== undefined && str(b.memo, 2000) !== (t.memo || '')) { memo = str(b.memo, 2000); changes.push('메모'); }
+  let partnerId = t.partner_id;
+  if (b.partner_id !== undefined && (t.type === 'in' || t.type === 'out')) {
+    const next = b.partner_id ? one('SELECT id FROM partners WHERE id = ? AND team_id = ?', int(b.partner_id), ctx.teamId)?.id : null;
+    if (b.partner_id && !next) fail(400, '거래처를 찾을 수 없습니다.');
+    if ((next || null) !== (t.partner_id || null)) { partnerId = next || null; changes.push('거래처'); }
+  }
+  const byId = new Map(t.items.map((i) => [i.id, i]));
+  const qtyChanges = [];
+  for (const x of Array.isArray(b.items) ? b.items : []) {
+    const it = byId.get(int(x.id)); if (!it) fail(400, '기록에 없는 제품입니다.');
+    if (!Number.isInteger(Number(x.qty))) fail(400, `수량은 정수로 입력하세요: ${it.product_name}`);
+    const qty = int(x.qty);
+    if (qty === it.qty) continue;
+    if (t.order_id) fail(400, '주문서에서 만든 기록은 수량을 고칠 수 없습니다. 기록을 삭제한 뒤 주문서에서 다시 처리하세요.');
+    if (t.type === 'adjust' ? qty < 0 : qty <= 0) fail(400, `수량을 확인하세요: ${it.product_name}`);
+    if (!it.product_id || !one('SELECT id FROM products WHERE id = ?', it.product_id)) fail(400, `삭제된 제품은 수량을 고칠 수 없습니다: ${it.product_name}`);
+    if (!one('SELECT id FROM locations WHERE id = ?', t.location_id) || (t.type === 'move' && !one('SELECT id FROM locations WHERE id = ?', t.to_location_id))) fail(400, '삭제된 위치의 기록은 수량을 고칠 수 없습니다.');
+    qtyChanges.push({ it, qty });
+  }
+  if (!changes.length && !qtyChanges.length) return t;
+  return tx(() => {
+    for (const { it, qty } of qtyChanges) {
+      const newDelta = t.type === 'in' ? qty : t.type === 'adjust' ? qty - it.before_qty : -qty;
+      const diff = newDelta - it.delta;
+      const cur = getQty(it.product_id, t.location_id);
+      if (cur + diff < 0 && diff < 0 && !b.allow_negative) fail(400, `재고가 부족합니다: ${it.product_name} (현재고 ${cur})`);
+      setQty(it.product_id, t.location_id, cur + diff);
+      if (t.type === 'move') {
+        const toCur = getQty(it.product_id, t.to_location_id);
+        if (toCur + (qty - it.qty) < 0 && !b.allow_negative) fail(400, `받는 위치의 재고가 부족해집니다: ${it.product_name} (현재고 ${toCur})`);
+        setQty(it.product_id, t.to_location_id, toCur + (qty - it.qty));
+      }
+      run('UPDATE tx_items SET qty = ?, delta = ?, after_qty = ? WHERE id = ?', qty, newDelta, it.before_qty + newDelta, it.id);
+      changes.push(`${it.product_name} ${it.qty}→${qty}`);
+    }
+    run("UPDATE transactions SET date = ?, memo = ?, partner_id = ?, edited_at = datetime('now'), edited_by = ? WHERE id = ?", date, memo, partnerId, ctx.user.id, t.id);
+    run('INSERT INTO tx_edits (tx_id, user_id, summary) VALUES (?, ?, ?)', t.id, ctx.user.id, changes.join(', '));
+    return getTransaction(ctx.teamId, t.id);
+  });
 }
 
 function deleteTransaction(ctx, id) {
@@ -876,6 +940,7 @@ T('GET', '/transactions', (ctx) => {
 });
 T('GET', '/transactions/:id', (ctx) => getTransaction(ctx.teamId, ctx.params.id));
 T('POST', '/transactions', (ctx) => createTransaction(ctx, ctx.body));
+T('PUT', '/transactions/:id', (ctx) => { requireRole(ctx, 'manager'); return editTransaction(ctx, ctx.params.id, ctx.body); });
 T('DELETE', '/transactions/:id', (ctx) => { requireRole(ctx, 'manager'); deleteTransaction(ctx, ctx.params.id); return { ok: true }; });
 
 // ---------- 구매 & 판매 (발주서 / 판매서) ----------

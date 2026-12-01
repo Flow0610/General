@@ -894,3 +894,88 @@ tr.empty-m, .to-loc-label { display: none; }
   .toolbar:has(#iv-q) .search-box { flex: 1 1 0; min-width: 0; }
   .toolbar:has(#iv-q) #iv-loc { flex: 1 1 100%; }
 }
+/* 기록 수정 이력 */
+.edit-log > div { padding: 6px 0; border-bottom: 1px dashed var(--line); font-size: 13px; }
+.edit-log > div:last-child { border-bottom: 0; }
+.h-edited { height: 18px; font-size: 11px; margin: 4px 0 0; }
+
+/* ---------- v8.9 ---------- */
+/* PC에 휴대폰용 −/＋가 새어 나오던 문제 (.step-btn의 display가 .show-m를 덮어씀) */
+.step-btn.show-m { display: none; }
+.mobile-top .hide-m-strict { display: none !important; }
+.input::placeholder, textarea::placeholder { color: #646e7a; opacity: 1; }
+@media (max-width: 900px) {
+  .step-btn.show-m { display: grid; }
+  .bottom-nav { grid-template-columns: repeat(4, 1fr); }
+  .bottom-nav a { min-height: 56px; align-content: center; }
+  /* 아래 버튼 줄이 하단 탭 바로 위에 붙어 있게: 부모의 overflow:hidden이 sticky를 막고 있었음 */
+  .tx-page, .pf { overflow: clip; }
+  .tx-actions, .pf-actions { position: sticky; bottom: calc(57px + env(safe-area-inset-bottom)); z-index: 6; background: #fff; }
+}
+/* 선택 화면: 선택된 줄은 체크 상자로만 해제, 줄을 다시 누르면 +1 */
+.pk-row { display: flex; flex-wrap: wrap; align-items: stretch; }
+.pk-row .pk-pick { flex: 1; min-width: 0; }
+.pk-off { flex: none; width: 50px; display: grid; place-items: center; padding: 0 0 0 16px; border: 0; background: none; cursor: pointer; }
+.pk-row.on .pk-pick { padding-left: 12px; }
+.pk-row .pk-stepper { flex: 1 1 100%; }
+.pk-row.hit { animation: pk-hit .5s ease-out; }
+@keyframes pk-hit { from { background: #c4e8e2; } }
+.pk-flash { position: absolute; left: 16px; right: 16px; bottom: calc(80px + env(safe-area-inset-bottom)); padding: 12px 14px; border-radius: 10px;
+  background: #0f3d3a; color: #fff; font-size: 14px; font-weight: 600; text-align: center; opacity: 0; transform: translateY(6px);
+  transition: opacity .15s, transform .15s; pointer-events: none; }
+.pk-flash.on { opacity: 1; transform: none; }
+.pk-flash.bad { background: #8f1d26; }
+@media (prefers-reduced-motion: reduce) { .pk-row.hit { animation: none; } .pk-flash { transition: none; } }
+
+/* 휴대폰 카드 목록 (주문서, 주문 상세, 재고 부족) */
+.m-cards { display: none; }
+.autosave { font-size: 12px; color: var(--text-3); margin-right: 10px; }
+@media (max-width: 900px) {
+  .m-cards { display: grid; gap: 8px; margin-bottom: 16px; }
+  .m-card { display: grid; gap: 4px; width: 100%; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: #fff; color: var(--text);
+    font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
+  .m-card:active { background: var(--bg-2); }
+  .m-card.static { cursor: default; }
+  .m-card.static:active { background: #fff; }
+  .mc-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .mc-top > b:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
+  .mc-top > b:last-child { flex: none; font-variant-numeric: tabular-nums; }
+  .mc-sub, .mc-prod { font-size: 13px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mc-prod { color: var(--text); }
+  .mc-foot { display: flex; justify-content: space-between; align-items: baseline; margin-top: 4px; font-size: 13px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+  .mc-foot b { font-size: 15px; color: var(--text); }
+  .mc-stats { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 2px; font-size: 13px; color: var(--text-2); }
+  .mc-stats b { color: var(--text); font-variant-numeric: tabular-nums; }
+  .mc-stats b.qty-low { color: var(--out); }
+  .m-cards .empty { border: 1px dashed var(--line); border-radius: 12px; }
+  /* 상태 탭: 줄바꿈 대신 옆으로 밀기 */
+  .tabs { overflow-x: auto; flex-wrap: nowrap; gap: 16px; scrollbar-width: none; -webkit-overflow-scrolling: touch; margin: 0 -16px 12px; padding: 0 16px; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tab { flex: none; white-space: nowrap; min-height: 44px; }
+  /* 주문서 줄: 수량(−/＋)은 한 줄 전체, 단가·금액은 다음 줄 */
+  .order-form .items-table tr.item-row { grid-template-columns: 1fr auto auto; grid-template-areas: "name name x" "qty qty qty" "price price amt"; }
+  .order-form .items-table tr.item-row td:nth-child(3) .stepper { flex: 1; }
+  .order-form .items-table tr.item-row td:nth-child(3) .qty-input { flex: 1; text-align: center; }
+  .order-form .items-table tr.item-row td.col-amt { align-self: center; }
+  /* 휴대폰 버튼 순서: 보조 버튼 왼쪽, 주 버튼 오른쪽 */
+  .order-form .tx-actions #of-cancel { order: 0; flex: 1; }
+  .order-form .tx-actions #of-draft, .order-form .tx-actions #of-save-open { order: 1; flex: 1; }
+  .order-form .tx-actions #of-open, .order-form .tx-actions #of-save { order: 2; flex: 2; }
+  .tx-actions #submit { flex: 1 1 100%; }
+  /* 손가락 터치 영역 44px 이상 */
+  .sidebar .nav-item { height: 44px; }
+  .modal-foot .btn, .drawer .modal-foot .btn-sm { min-height: 44px; }
+  .modal .text-btn, .tx-head .text-btn { min-height: 44px; padding: 0 8px; }
+}
+/* 입력칸 아래 오류 */
+.field-err.inline { margin-top: 6px; min-height: 0; }
+.pf-row > .field-err.inline { grid-column: 2; margin-top: -4px; }
+.home-start { text-align: center; padding: 22px 18px; }
+.home-start h2 { margin: 0 0 6px; font-size: 17px; }
+.home-start p { margin: 0; font-size: 14px; line-height: 1.6; }
+.step-btn, .pk-pick, .pk-off, .m-card { -webkit-tap-highlight-color: transparent; }
+@media (max-width: 900px) {
+  .pf-row { flex-wrap: wrap; }
+  .pf-row > .field-err.inline { flex: 1 1 100%; margin: -10px 0 10px 86px; }
+  .pf-row:has(.is-bad) { background: #fff3f4; }
+}

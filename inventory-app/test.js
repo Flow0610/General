@@ -141,6 +141,22 @@ server.listen(0, async () => {
     assert.equal((await call('POST', `/t/${tid}/transactions`, { type: 'in', location_id: loc1, items: [{ product_id: pid, qty: 2.5 }] }, a)).status, 400);
     assert.equal((await call('POST', `/t/${tid}/orders`, { kind: 'purchase', items: [{ product_id: op, qty: 1.5 }] }, a)).status, 400);
     assert.equal((await call('POST', `/t/${tid}/orders`, { kind: 'purchase', items: [{ product_id: op, qty: 1, unit_price: -100 }] }, a)).status, 400);
+    // 기록 수정: 관리자만, 수량 차이만큼 재고 반영, 이력 남김, 주문서 기록은 수량 수정 불가
+    const ep = (await call('POST', `/t/${tid}/products`, { name: '수정상품' }, a)).body.id;
+    const et = (await call('POST', `/t/${tid}/transactions`, { type: 'in', location_id: loc1, items: [{ product_id: ep, qty: 10 }] }, a)).body;
+    await call('POST', `/t/${tid}/transactions`, { type: 'out', location_id: loc1, items: [{ product_id: ep, qty: 4 }] }, a);
+    assert.equal((await call('PUT', `/t/${tid}/transactions/${et.id}`, { items: [{ id: et.items[0].id, qty: 7 }] }, b)).status, 403);
+    let ed = (await call('PUT', `/t/${tid}/transactions/${et.id}`, { memo: '수정함', items: [{ id: et.items[0].id, qty: 7 }] }, a)).body;
+    assert.deepEqual([ed.items[0].qty, ed.items[0].after_qty, ed.memo, ed.edits.length], [7, 7, '수정함', 1]);
+    assert.ok(ed.edits[0].summary.includes('10→7'));
+    assert.equal((await call('GET', `/t/${tid}/products/${ep}`, null, a)).body.stock[loc1], 3);
+    assert.equal((await call('PUT', `/t/${tid}/transactions/${et.id}`, { items: [{ id: et.items[0].id, qty: 2 }] }, a)).status, 400);
+    assert.equal((await call('PUT', `/t/${tid}/transactions/${et.id}`, { items: [{ id: et.items[0].id, qty: 2 }], allow_negative: true }, a)).status, 200);
+    assert.equal((await call('GET', `/t/${tid}/products/${ep}`, null, a)).body.stock[loc1], -2);
+    const otx = (await call('GET', `/t/${tid}/transactions?limit=500`, null, a)).body.find((x) => x.order_id);
+    const otxFull = (await call('GET', `/t/${tid}/transactions/${otx.id}`, null, a)).body;
+    assert.equal((await call('PUT', `/t/${tid}/transactions/${otx.id}`, { items: [{ id: otxFull.items[0].id, qty: otxFull.items[0].qty + 1 }] }, a)).status, 400);
+    assert.equal((await call('PUT', `/t/${tid}/transactions/${otx.id}`, { memo: '주문 메모 수정' }, a)).status, 200);
     // 로그인 시도 제한: 5번 틀리면 잠김 (맞는 비밀번호도 잠금 동안 거부)
     await call('POST', '/auth/signup', { email: 'lock@x.com', name: 'L', password: 'secret1' });
     for (let i = 0; i < 4; i++) assert.equal((await call('POST', '/auth/login', { email: 'lock@x.com', password: 'nope!!' })).status, 401);
