@@ -122,6 +122,16 @@ const genSku = () => 'SKU-' + crypto.randomBytes(6).toString('base64').replace(/
 const str = (v, max = 500) => String(v ?? '').trim().slice(0, max);
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 const int = (v) => Math.trunc(num(v));
+// 사진·로고: 이미지 data URL만 허용 (그 밖의 문자열은 화면에서 코드로 실행될 수 있음)
+const IMG_RE = /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/;
+function imageVal(v, max, label = '사진') {
+  const s = String(v ?? '').trim();
+  if (!s) return '';
+  if (!IMG_RE.test(s)) fail(400, `${label} 형식이 올바르지 않습니다. PNG·JPG 이미지를 올려 주세요.`);
+  if (s.length > max) fail(400, `${label}이 너무 큽니다.`);
+  return s;
+}
+const safeStoredImage = (v) => (IMG_RE.test(String(v || '')) ? v : '');
 
 function newSession(userId) {
   const token = crypto.randomBytes(32).toString('hex');
@@ -189,6 +199,7 @@ function createTransaction(ctx, b, link = null) {
       if (!p) fail(400, '존재하지 않는 제품이 포함되어 있습니다.');
       if (seen.has(p.id)) fail(400, `중복된 제품: ${p.name}`);
       seen.add(p.id);
+      if (!Number.isInteger(Number(it.qty))) fail(400, `수량은 정수로 입력하세요: ${p.name}`);
       const qty = int(it.qty);
       if (type === 'adjust' ? qty < 0 : qty <= 0) fail(400, `수량을 확인하세요: ${p.name}`);
       const before = getQty(p.id, loc.id);
@@ -266,16 +277,23 @@ function productFields(b, existing = {}, teamId) {
     category: str(b.category ?? existing.category, 100),
     safety_stock: int(b.safety_stock ?? existing.safety_stock),
     memo: str(b.memo ?? existing.memo, 2000),
-    image: String(b.image ?? existing.image ?? '').slice(0, 400000),
+    image: b.image !== undefined ? imageVal(b.image, 400000) : safeStoredImage(existing.image),
     attrs: teamId ? cleanAttrs(teamId, b.attrs, existing.attrs) : (existing.attrs || '{}'),
   };
   if (!f.name) fail(400, '제품명을 입력하세요.');
   if (!f.sku) f.sku = genSku();
   return f;
 }
+// 같은 팀에서 바코드는 한 제품에만 (스캔하면 어느 제품인지 하나로 정해져야 함)
+function assertBarcodeFree(teamId, barcode, selfId) {
+  if (!barcode) return;
+  const dup = one('SELECT name FROM products WHERE team_id = ? AND barcode = ? AND id != ?', teamId, barcode, selfId || 0);
+  if (dup) fail(400, `이미 다른 제품(${dup.name})에 등록된 바코드입니다: ${barcode}`);
+}
 function insertProduct(teamId, b) {
   const f = productFields(b, {}, teamId);
   if (one('SELECT id FROM products WHERE team_id = ? AND sku = ?', teamId, f.sku)) fail(400, `이미 사용 중인 SKU입니다: ${f.sku}`);
+  assertBarcodeFree(teamId, f.barcode, 0);
   const r = run(`INSERT INTO products (team_id, name, sku, barcode, cost, price, brand, category, safety_stock, memo, image, attrs)
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     teamId, f.name, f.sku, f.barcode, f.cost, f.price, f.brand, f.category, f.safety_stock, f.memo, f.image, f.attrs);
@@ -432,7 +450,7 @@ T('PUT', '', (ctx) => {
     run('UPDATE teams SET name = ? WHERE id = ?', name, ctx.teamId);
   }
   if (b.memo !== undefined) run('UPDATE teams SET memo = ? WHERE id = ?', str(b.memo, 1000), ctx.teamId);
-  if (b.logo !== undefined) run('UPDATE teams SET logo = ? WHERE id = ?', String(b.logo || '').slice(0, 300000), ctx.teamId);
+  if (b.logo !== undefined) run('UPDATE teams SET logo = ? WHERE id = ?', imageVal(b.logo, 300000, '로고'), ctx.teamId);
   if (b.settings) {
     const cur = teamSettings(one('SELECT settings FROM teams WHERE id = ?', ctx.teamId));
     for (const [k, rule] of Object.entries(SETTING_RULES)) {
@@ -663,6 +681,7 @@ T('POST', '/products/import', (ctx) => {
       if (!ex && row.sku) ex = one('SELECT * FROM products WHERE team_id = ? AND sku = ?', ctx.teamId, str(row.sku, 100));
       if (ex) {
         const f = productFields(row, ex, ctx.teamId);
+        assertBarcodeFree(ctx.teamId, f.barcode, ex.id);
         run(`UPDATE products SET name=?, barcode=?, cost=?, price=?, brand=?, category=?, safety_stock=?, memo=?, attrs=? WHERE id=?`,
           f.name, f.barcode, f.cost, f.price, f.brand, f.category, f.safety_stock, f.memo, f.attrs, ex.id);
         updated++;
@@ -676,6 +695,7 @@ T('PUT', '/products/:id', (ctx) => {
   if (!ex) fail(404, '제품을 찾을 수 없습니다.');
   const f = productFields(ctx.body, ex, ctx.teamId);
   if (one('SELECT id FROM products WHERE team_id = ? AND sku = ? AND id != ?', ctx.teamId, f.sku, ex.id)) fail(400, '이미 사용 중인 SKU입니다.');
+  assertBarcodeFree(ctx.teamId, f.barcode, ex.id);
   run(`UPDATE products SET name=?, sku=?, barcode=?, cost=?, price=?, brand=?, category=?, safety_stock=?, memo=?, image=?, attrs=? WHERE id=?`,
     f.name, f.sku, f.barcode, f.cost, f.price, f.brand, f.category, f.safety_stock, f.memo, f.image, f.attrs, ex.id);
   return { ok: true };
@@ -694,7 +714,7 @@ T('POST', '/products/bulk', (ctx) => {
   if (products.length !== ids.length) fail(400, '존재하지 않는 제품이 포함되어 있습니다.');
   const simple = { name: (v) => { const t = str(v, 200); if (!t) fail(400, '이름을 입력하세요.'); return t; },
     cost: num, price: num, safety_stock: int, brand: (v) => str(v, 100), category: (v) => str(v, 100), memo: (v) => str(v, 2000),
-    image: (v) => String(v ?? '').slice(0, 400000) };
+    image: (v) => imageVal(v, 400000) };
   tx(() => {
     if (simple[field]) {
       const v = simple[field](value);
@@ -811,8 +831,10 @@ function orderItemsInput(ctx, items, existing = []) {
     const pid = int(it.product_id);
     if (seen.has(pid)) fail(400, `중복된 제품: ${name}`);
     seen.add(pid);
+    if (!Number.isInteger(Number(it.qty))) fail(400, `수량은 정수로 입력하세요: ${name}`);
     const qty = int(it.qty);
     if (qty <= 0) fail(400, `수량을 확인하세요: ${name}`);
+    if (num(it.unit_price) < 0) fail(400, `단가는 0 이상으로 입력하세요: ${name}`);
     if (ex) {
       if (ex.product_id !== pid && (ex.done_qty || ex.returned_qty)) fail(400, `처리된 수량이 있는 항목의 제품은 바꿀 수 없습니다: ${ex.product_name}`);
       if (qty < ex.done_qty) fail(400, `이미 처리된 수량(${ex.done_qty})보다 적게 줄일 수 없습니다: ${name}`);
@@ -911,6 +933,7 @@ function orderMovement(ctx, role) {
   }
   if (role === 'return' && ['draft', 'canceled'].includes(o.status)) fail(400, '반품할 수 없는 상태입니다.');
   const existing = new Map(all('SELECT * FROM order_items WHERE order_id = ?', o.id).map((i) => [i.id, i]));
+  if ((Array.isArray(b.items) ? b.items : []).some((x) => !Number.isInteger(Number(x.qty)) || Number(x.qty) < 0)) fail(400, '수량은 0 이상의 정수로 입력하세요.');
   const picks = (Array.isArray(b.items) ? b.items : []).map((x) => ({ item: existing.get(int(x.item_id)), qty: int(x.qty) })).filter((x) => x.qty > 0);
   if (!picks.length) fail(400, '수량을 입력하세요.');
   for (const { item, qty } of picks) {

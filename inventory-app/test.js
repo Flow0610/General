@@ -132,6 +132,15 @@ server.listen(0, async () => {
     const so2 = (await call('POST', `/t/${tid}/orders`, { kind: 'sale', items: [{ product_id: op, qty: 1 }] }, a)).body;
     assert.equal(so2.no, 'SO-0002');
     assert.equal((await call('DELETE', `/t/${tid}/orders/${so2.id}`, null, a)).status, 200);
+    // v8.3: 사진·로고 형식, 중복 바코드, 정수 수량, 음수 단가
+    assert.equal((await call('POST', `/t/${tid}/products`, { name: 'XSS', image: 'x" onerror="alert(1)' }, a)).status, 400);
+    assert.equal((await call('POST', `/t/${tid}/products`, { name: '사진OK', image: 'data:image/jpeg;base64,AAAA' }, a)).status, 200);
+    assert.equal((await call('PUT', `/t/${tid}`, { logo: 'javascript:alert(1)' }, a)).status, 400);
+    assert.equal((await call('POST', `/t/${tid}/products`, { name: '중복바코드', barcode: '111' }, a)).status, 400);
+    assert.equal((await call('PUT', `/t/${tid}/products/${b1}`, { barcode: '111' }, a)).status, 400);
+    assert.equal((await call('POST', `/t/${tid}/transactions`, { type: 'in', location_id: loc1, items: [{ product_id: pid, qty: 2.5 }] }, a)).status, 400);
+    assert.equal((await call('POST', `/t/${tid}/orders`, { kind: 'purchase', items: [{ product_id: op, qty: 1.5 }] }, a)).status, 400);
+    assert.equal((await call('POST', `/t/${tid}/orders`, { kind: 'purchase', items: [{ product_id: op, qty: 1, unit_price: -100 }] }, a)).status, 400);
     console.log('✓ all API tests passed');
   } catch (e) { console.error('✗', e); process.exitCode = 1; }
   server.close(); fs.rmSync(dir, { recursive: true, force: true });

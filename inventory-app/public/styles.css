@@ -705,3 +705,44 @@ h2.sec-title { margin: 28px 0 10px; font-size: 16px; }
 }
 /* 빈 화면 안 버튼 아이콘은 버튼 크기로 */
 .empty .btn svg, .empty-actions svg { width: 16px; height: 16px; margin: 0; color: currentColor; }
+
+/* ---------- v8.3: 검토 반영 ---------- */
+/* 완료 버튼은 모두 청록(주 색). 거래 색은 제목·밑줄·합계에만 */
+.tx-page .btn-accent { background: var(--primary); border-color: var(--primary); }
+.tx-page .btn-accent:hover { background: var(--primary-dark); border-color: var(--primary-dark); filter: none; }
+.btn-primary:disabled, .tx-page .btn-accent:disabled { background: var(--line-2); border-color: var(--line); color: var(--text-3); opacity: 1; }
+/* 빨강은 위험과 0 미만에만: 마이너스 재고는 어디서든 빨강 */
+.qty-neg, .ivd-loc b.qty-neg, .ir-qty.qty-neg, .stock-grid .s-cell div.qty-neg { color: var(--out); font-weight: 700; }
+.inv-row.active .qty-low, .inv-row.active .qty-neg { color: #b42330; }
+/* 조정 입력 방식 */
+.seg-toggle { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; padding: 2px; background: var(--bg-2); }
+.seg-toggle button { border: 0; background: none; height: 32px; padding: 0 12px; border-radius: 6px; cursor: pointer; font: inherit; color: var(--text-2); }
+.seg-toggle button.on { background: #fff; color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(16, 24, 40, .12); }
+.mode-hint { font-size: 13px; }
+/* 메뉴 항목·건너뛰기 링크 */
+button.m-item { width: 100%; border: 0; background: none; font: inherit; color: inherit; text-align: left; }
+button.m-item:focus-visible { outline-offset: -2px; }
+.skip-link { position: fixed; left: 12px; top: -60px; z-index: 300; padding: 10px 14px; border-radius: 8px; border: 0; background: var(--primary); color: #fff; font: inherit; font-weight: 600; }
+.skip-link:focus { top: 12px; }
+.main:focus { outline: none; }
+#of-err:empty { display: none; }
+@media (max-width: 900px) {
+  /* 알림이 아래 버튼을 가리지 않게 위쪽에 */
+  .toasts { top: 62px; bottom: auto; }
+  /* 손가락으로 누르기 쉬운 크기 */
+  .input, select.input, .btn:not(.btn-sm), .seg-toggle button { min-height: 44px; }
+  .btn-icon:not(.btn-sm), .avatar, #burger { min-width: 44px; min-height: 44px; }
+  .tx-row .seg-toggle { width: 100%; } .seg-toggle button { flex: 1; }
+  /* 입고·반품 처리 창: 표 대신 줄마다 쌓아서 수량 칸이 잘리지 않게 */
+  .modal .om-tbl thead { display: none; }
+  .modal .om-tbl, .modal .om-tbl tbody { display: block; }
+  .modal .om-tbl tr { display: grid; grid-template-columns: 1fr 1fr 120px; grid-template-areas: "name name name" "left stock qty"; gap: 2px 8px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .modal .om-tbl td { height: auto; padding: 0; border: 0; white-space: normal; }
+  .modal .om-tbl td:nth-child(1) { grid-area: name; }
+  .modal .om-tbl td:nth-child(2) { grid-area: left; text-align: left; font-size: 13px; }
+  .modal .om-tbl td:nth-child(3) { grid-area: stock; text-align: left; font-size: 13px; }
+    .modal .om-tbl td[data-l]::before { content: attr(data-l) ' '; color: var(--text-3); }
+  .modal .om-tbl td:nth-child(4) { grid-area: qty; }
+  .modal .om-tbl td:nth-child(4) .qty-input { width: 100% !important; }
+  .modal .table-wrap { margin: 0; border: 0; box-shadow: none; }
+}
