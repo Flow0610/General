@@ -309,7 +309,6 @@ table.tbl { width: 100%; border-collapse: separate; border-spacing: 0; min-width
   box-shadow: var(--shadow); max-height: 320px; overflow: auto; z-index: 30; padding: 4px; }
 .dropdown .opt { display: flex; align-items: center; gap: 10px; padding: 8px 10px; cursor: pointer; border-radius: 6px; }
 .dropdown .opt:hover, .dropdown .opt.hl { background: var(--paper-2); }
-.dropdown .opt.hl { box-shadow: inset 2px 0 0 var(--accent); }
 .dropdown .opt .o-main { flex: 1; min-width: 0; }
 .dropdown .opt .o-sub { font-size: 12px; color: var(--ink-3); }
 .dropdown .opt .o-qty { font-size: 12px; color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -337,7 +336,7 @@ table.tbl { width: 100%; border-collapse: separate; border-spacing: 0; min-width
 .hist-sort svg { width: 15px; height: 15px; }
 .hist-item { display: flex; gap: 12px; padding: 14px 14px; border-bottom: 1px solid var(--rule-2); cursor: pointer; }
 .hist-item:hover { background: var(--paper-2); }
-.hist-item.active { background: var(--brand-soft); box-shadow: inset 3px 0 0 var(--brand); }
+.hist-item.active { background: var(--brand-soft); }
 .hist-item .stamp { margin-top: 1px; }
 .hist-item .h-main { flex: 1; min-width: 0; }
 .hist-item .h-type { font-weight: 700; display: flex; align-items: center; gap: 6px; }
@@ -365,7 +364,7 @@ table.tbl { width: 100%; border-collapse: separate; border-spacing: 0; min-width
   position: sticky; top: 41px; z-index: 2; font-weight: 600; font-variant-numeric: tabular-nums; }
 .inv-row { display: flex; align-items: center; gap: 12px; padding: 9px 14px; border-bottom: 1px solid var(--rule-2); cursor: pointer; }
 .inv-row:hover { background: var(--paper-2); }
-.inv-row.active { background: var(--brand-soft); box-shadow: inset 3px 0 0 var(--brand); }
+.inv-row.active { background: var(--brand-soft); }
 .ir-main { flex: 1; min-width: 0; }
 .ir-name { color: var(--ink); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ir-sub { font-size: 12px; color: var(--ink-3); margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -466,7 +465,7 @@ table.tbl { width: 100%; border-collapse: separate; border-spacing: 0; min-width
 .menu .m-item { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 6px; cursor: pointer; }
 .menu .m-item:hover { background: var(--paper-2); }
 .menu .m-item svg { width: 16px; height: 16px; color: var(--ink-3); }
-.menu .m-item.active { font-weight: 700; box-shadow: inset 2px 0 0 var(--brand); }
+.menu .m-item.active { font-weight: 700; background: var(--brand-soft); }
 .menu .m-item.btn-danger, .menu .m-item.btn-danger svg { color: var(--out); }
 .menu hr { border: 0; border-top: 1px solid var(--rule); margin: 5px 0; }
 .menu .m-head { padding: 7px 10px 4px; font-size: 12px; color: var(--ink-3); font-weight: 600; }
@@ -484,9 +483,9 @@ table.tbl { width: 100%; border-collapse: separate; border-spacing: 0; min-width
 .barcode-svg { display: block; max-width: 100%; }
 
 /* 선택 작업 바 */
-.split-btn { display: inline-flex; }
+.split-btn { display: inline-flex; gap: 1px; }
 .split-btn .btn:first-child { border-radius: var(--radius) 0 0 var(--radius); }
-.split-btn .btn-caret { border-radius: 0 var(--radius) var(--radius) 0; padding: 0 9px; border-left: 1px solid rgba(255, 255, 255, .3); }
+.split-btn .btn-caret { border-radius: 0 var(--radius) var(--radius) 0; padding: 0 9px; }
 svg.caret-sm { width: 14px; height: 14px; }
 .p-name-link { cursor: pointer; color: var(--ink); }
 .p-name-link:hover { color: var(--brand); text-decoration: underline; }
