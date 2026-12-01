@@ -67,20 +67,16 @@ const ICON_PATHS = {
   pin: '<path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>',
   cart: '<path d="M3 4h2l2.4 11.2a1 1 0 0 0 1 .8h9.2a1 1 0 0 0 1-.8L20 8H6.2"/><circle cx="9" cy="20" r="1.3"/><circle cx="17" cy="20" r="1.3"/>',
   doc: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>',
-  camera: '<path d="M4 8h3l1.5-2h7L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
   partner: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M21.5 20a6.5 6.5 0 0 0-4-6"/>',
 };
-const icon = (n, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true" data-icon="${n}">${ICON_PATHS[n] || ''}</svg>`;
-// StockBox 표지: 선반 두 칸에 놓인 상자
-const LOGO = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="6" fill="#1f6b4c"/><g fill="#fff"><rect x="6" y="5.5" width="5" height="5.5" rx=".6"/><rect x="12" y="7.5" width="4" height="3.5" rx=".6"/><rect x="5" y="11" width="14" height="1.6" rx=".5"/><rect x="6" y="13.6" width="7" height="4.4" rx=".6"/><rect x="5" y="18" width="14" height="1.6" rx=".5"/></g></svg>';
-const teamMark = (t, cls = 'team-mark') => `<span class="${cls}" aria-hidden="true">${t.logo ? `<img src="${t.logo}" alt="">` : esc((t.name || '?').trim().charAt(0).toUpperCase())}</span>`;
-const stamp = (type, size = '') => `<span class="stamp ${type} ${size}" aria-hidden="true">${TYPE[type].stamp}</span>`;
+const icon = (n, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24">${ICON_PATHS[n] || ''}</svg>`;
+const BOLT = '<svg viewBox="0 0 24 24"><path d="M13 2L4.5 13.5H11L10 22l8.5-11.5H12L13 2z"/></svg>';
 
 const TYPE = {
-  in: { label: '입고', color: 'var(--in)', icon: 'in', stamp: '입' },
-  out: { label: '출고', color: 'var(--out)', icon: 'out', stamp: '출' },
-  move: { label: '이동', color: 'var(--move)', icon: 'move', stamp: '이' },
-  adjust: { label: '조정', color: 'var(--adjust)', icon: 'adjust', stamp: '조' },
+  in: { label: '입고', color: 'var(--in)', icon: 'in' },
+  out: { label: '출고', color: 'var(--out)', icon: 'out' },
+  move: { label: '이동', color: 'var(--move)', icon: 'move' },
+  adjust: { label: '조정', color: 'var(--adjust)', icon: 'adjust' },
 };
 const ROLE_LABEL = { owner: '소유자', manager: '관리자', member: '멤버' };
 const ROLE_RANK = { member: 1, manager: 2, owner: 3 };
@@ -299,33 +295,19 @@ async function render() {
 }
 
 // ---------------- auth ----------------
-// 로그인 화면 왼쪽: 이 앱에서 실제로 쓰는 입고 전표 한 장을 견본으로 보여준다
-function authSample() {
-  const rows = [['종이 쇼핑백 (중)', 'BAG-M', 120, 200], ['포장 테이프 48mm', 'TAPE-48', 36, 60], ['머그컵 화이트 350ml', 'MUG-W350', 12, 24]];
-  return `<div class="auth-sample tx-page in" aria-hidden="true"><div class="slip">
-    <div class="slip-head">${stamp('in', 'lg')}<h1>입고 전표</h1></div>
-    <table class="items-table"><thead><tr><th class="col-no">번호</th><th>제품</th><th class="col-stock">현재고</th><th class="col-after">입고 수량</th></tr></thead><tbody>
-    ${rows.map(([n, sku, cur, q], i) => `<tr><td class="col-no">${i + 1}</td><td><div class="p-name">${n}</div><div class="p-sub"><span>${sku}</span></div></td><td class="col-stock">${cur}</td><td class="col-after"><b>+${q}</b></td></tr>`).join('')}
-    </tbody></table><div class="items-summary"><span>3개 품목</span><span>합계 수량<b>284</b></span></div>
-    <div class="done-stamp still">입고 완료</div></div></div>`;
-}
 function renderAuth(mode) {
   const signup = mode === 'signup';
-  view().innerHTML = `<div class="auth-wrap">
-    <div class="auth-side"><div class="brand"><div class="brand-logo">${LOGO}</div>StockBox</div>
-      <div class="auth-hero"><div class="auth-pitch"><h2>팀이 함께 쓰는 재고 장부</h2>
-        <p>입고·출고·이동·조정을 전표처럼 적어 두면, 위치별 수량과 누가 언제 바꿨는지가 바로 남습니다. PC와 휴대폰에서 같이 씁니다.</p></div>
-      ${authSample()}</div></div>
-    <div class="auth-main"><form class="auth-card" novalidate>
+  view().innerHTML = `<div class="auth-wrap"><form class="auth-card" novalidate>
+    <div class="brand"><div class="brand-logo">${BOLT}</div>StockBox</div>
     <h1>${signup ? '회원가입' : '로그인'}</h1>
-    <p class="sub">${signup ? '가입한 뒤 팀을 만들거나, 받은 초대로 팀에 들어갈 수 있습니다.' : '가입한 이메일과 비밀번호를 입력하세요.'}</p>
+    <p class="sub">${signup ? '이메일로 가입하고 팀과 함께 재고를 관리하세요.' : '이메일과 비밀번호로 로그인하세요.'}</p>
     ${signup ? '<div class="field"><label>이름</label><input class="input" name="name" autocomplete="name" placeholder="홍길동"></div>' : ''}
     <div class="field"><label>이메일</label><input class="input" name="email" type="email" autocomplete="email" placeholder="name@company.com"></div>
     <div class="field"><label>비밀번호</label><input class="input" name="password" type="password" autocomplete="${signup ? 'new-password' : 'current-password'}" placeholder="${signup ? '6자 이상' : ''}"></div>
     <div class="error-msg"></div>
     <button class="btn btn-primary btn-lg btn-block">${signup ? '가입하기' : '로그인'}</button>
     <div class="auth-foot">${signup ? '이미 계정이 있나요? <a class="link" href="#/login">로그인</a>' : '계정이 없나요? <a class="link" href="#/signup">회원가입</a>'}</div>
-  </form></div></div>`;
+  </form></div>`;
   const f = $('form', view());
   f.onsubmit = async (e) => {
     e.preventDefault();
@@ -365,18 +347,18 @@ function userMenu(anchor) {
 async function renderTeams() {
   await loadMe();
   const { teams, invites, user } = S.me;
-  view().innerHTML = `<div class="teams-page"><div class="brand"><div class="brand-logo">${LOGO}</div>StockBox</div>
-    <div class="teams-head"><h1>팀 선택</h1>
+  view().innerHTML = `<div class="teams-page">
+    <div class="teams-head"><h1>팀을 선택하세요.</h1>
       <button class="btn btn-primary" id="new-team">${icon('plus')} 새 팀 추가</button>${avatarHTML(user, 'id="me-btn"')}</div>
     ${invites.length ? `<div class="section-label">받은 초대</div>${invites.map((i) => `
-      <div class="team-card invite-card"><div class="team-icon">${icon('partner')}</div>
+      <div class="team-card invite-card"><div class="team-icon">${BOLT}</div>
         <div style="flex:1"><div class="t-name">${esc(i.team_name)} <span class="badge gray">${ROLE_LABEL[i.role]}</span></div>
         <div class="t-meta">${esc(i.invited_by_name || '팀')}님이 초대했습니다.</div></div>
         <button class="btn btn-sm" data-decline="${i.id}">거절</button><button class="btn btn-sm btn-primary" data-accept="${i.id}">수락</button></div>`).join('')}
       <div class="section-label">내 팀</div>` : ''}
-    ${teams.map((t) => `<div class="team-card" data-team="${t.id}">${teamMark(t, 'team-icon')}
-      <div style="flex:1;min-width:0"><div class="t-name">${esc(t.name)} <span class="badge gray">${ROLE_LABEL[t.role] || ''}</span></div>
-      <div class="t-meta">품목 ${fmtNum(t.product_count)}개, 위치 ${fmtNum(t.location_count)}곳, 멤버 ${fmtNum(t.member_count)}명</div></div></div>`).join('')}
+    ${teams.map((t) => `<div class="team-card" data-team="${t.id}"><div class="team-icon">${t.logo ? `<img src="${t.logo}">` : BOLT}</div>
+      <div style="flex:1;min-width:0"><div class="t-name">${esc(t.name)} <span class="badge">${esc(t.plan)}</span></div>
+      <div class="t-meta">품목 ${t.product_count} • 위치 ${t.location_count} • 멤버 ${t.member_count}</div></div></div>`).join('')}
     ${!teams.length && !invites.length ? `<div class="empty">${icon('box')}<div>아직 소속된 팀이 없습니다.<br>새 팀을 만들거나 팀 관리자에게 <b>${esc(user.email)}</b>로 초대를 요청하세요.</div></div>` : ''}
   </div>`;
   $('#me-btn').onclick = (e) => { e.stopPropagation(); userMenu(e.currentTarget); };
@@ -436,13 +418,13 @@ function renderShell(page, sub = '') {
   const bottom = [['inventory', '재고', 'list'], ['in', '입고', 'in'], ['out', '출고', 'out'], ['history', '히스토리', 'history']];
   view().innerHTML = `<div class="app ${S.collapsed ? 'collapsed' : ''}">
     <aside class="sidebar">
-      <div class="team-switch" id="team-switch" role="button" aria-label="팀 전환">${teamMark(S.team)}
+      <div class="team-switch" id="team-switch">${S.team.logo ? `<img class="team-logo" src="${S.team.logo}">` : '<svg class="bolt" viewBox="0 0 24 24"><path d="M13 2L4.5 13.5H11L10 22l8.5-11.5H12L13 2z"/></svg>'}
         <span class="name">${esc(S.team.name)}</span>${icon('updown', 'updown')}</div>
       <nav class="nav">${navHTML}</nav>
       <div class="sidebar-foot">${avatarHTML(S.me.user, 'id="me-btn"')}<div class="who"><div><b>${esc(S.me.user.name)}</b></div><div class="muted">${ROLE_LABEL[S.team.role]}</div></div></div>
     </aside>
-    <button class="collapse-btn" id="collapse" title="메뉴 접기" aria-label="메뉴 접기">${icon('left')}</button>
-    <header class="mobile-top"><button class="btn btn-ghost btn-icon" id="burger" aria-label="메뉴 열기">${icon('menu')}</button><div class="title">${PAGE_TITLES[page] || ''}</div>${avatarHTML(S.me.user, 'id="me-btn-m"')}</header>
+    <button class="collapse-btn" id="collapse" title="사이드바 접기">${icon('left')}</button>
+    <header class="mobile-top"><button class="btn btn-ghost btn-icon" id="burger">${icon('menu')}</button><div class="title">${PAGE_TITLES[page] || ''}</div>${avatarHTML(S.me.user, 'id="me-btn-m"')}</header>
     <main class="main" id="page"></main>
     <nav class="bottom-nav">${bottom.map(([id, l, ic]) => `<a href="#/t/${S.teamId}/${id}" class="${page === id ? 'active' : ''}">${icon(ic)}${l}</a>`).join('')}
       <a href="javascript:void 0" id="more-tab" class="${['inventory', 'in', 'out', 'history'].includes(page) ? '' : 'active'}">${icon('more')}메뉴</a></nav>
@@ -472,7 +454,7 @@ function renderShell(page, sub = '') {
   (pages[page] || pageInventory)($('#page'), page, sub);
 }
 const pageHead = (title, crumb = '', right = '') =>
-  `<div class="page-head">${crumb && crumb.includes('<a') ? `<div class="crumb">${crumb}</div>` : ''}<h1>${title}</h1><div class="spacer"></div>${right}</div>`;
+  `<div class="page-head">${crumb ? `<div class="crumb">${crumb}</div>` : ''}<h1>${title} ${icon('help', 'help')}</h1><div class="spacer"></div>${right}</div>`;
 const locName = (id) => S.locations.find((l) => l.id === +id)?.name || '-';
 
 async function productDrawer(id) {
@@ -533,12 +515,12 @@ function pageProductForm(el) {
     <div class="page-head"><div class="crumb">제품 목록</div><h1>${isNew ? '제품 추가' : '제품 편집'}</h1><div class="spacer"></div>${isNew ? '<button class="text-btn" id="pf-reset">초기화</button>' : ''}</div>
     <section class="pf-sec"><h2>제품 정보</h2>
       <div class="pf-top"><div class="pf-fields">
-        <div class="pf-row"><label class="req">SKU</label><div class="pf-inline"><input class="input" data-k="sku" value="${esc(v.sku)}"><button class="btn" id="pf-sku">자동 생성</button></div></div>
+        <div class="pf-row"><label class="req">SKU ${icon('help', 'help')}</label><div class="pf-inline"><input class="input" data-k="sku" value="${esc(v.sku)}"><button class="btn btn-green" id="pf-sku">자동 생성</button></div></div>
         <div class="pf-row"><label class="req">제품명</label><div><input class="input" data-k="name" value="${esc(v.name)}" placeholder="제품명"></div></div>
         <div class="pf-row"><label>바코드</label><div class="pf-inline"><input class="input" data-k="barcode" value="${esc(v.barcode)}" placeholder="바코드가 없어도 자동 생성할 수 있습니다.">
-          <button class="btn btn-icon" id="pf-scan" title="바코드 스캔">${icon('scan')}</button><button class="btn" id="pf-bc">자동 생성</button></div></div>
-      </div><div class="pf-photo" id="pf-photo" title="사진 추가">${v.image ? `<img src="${v.image}"><button class="pf-photo-x" id="pf-img-x" title="사진 삭제">${icon('x')}</button>` : `<span class="cam">${icon('camera')}사진</span>`}</div></div></section>
-    <section class="pf-sec"><h2>제품 속성<span class="spacer"></span><a class="link pf-edit-attr" href="#/t/${S.teamId}/attributes">제품 속성 편집 ›</a></h2>
+          <button class="btn btn-icon" id="pf-scan" title="바코드 스캔">${icon('scan')}</button><button class="btn btn-green" id="pf-bc">자동 생성</button></div></div>
+      </div><div class="pf-photo" id="pf-photo" title="사진 추가">${v.image ? `<img src="${v.image}"><button class="pf-photo-x" id="pf-img-x" title="사진 삭제">${icon('x')}</button>` : '<span class="cam">📷</span>'}</div></div></section>
+    <section class="pf-sec"><h2>제품 속성 ${icon('help', 'help')}<span class="spacer"></span><a class="link pf-edit-attr" href="#/t/${S.teamId}/attributes">제품 속성 편집 ›</a></h2>
       ${attrRow('브랜드', 'brand', v.brand, opts(S.products.map((x) => x.brand)))}
       ${attrRow('카테고리', 'category', v.category, opts(S.products.map((x) => x.category)))}
       ${(S.attributes || []).map((a) => attrRow(a.name, 'attr' + a.id, v.attrs[a.id] || '', opts(S.products.map((x) => x.attrs?.[a.id])))).join('')}</section>
@@ -668,14 +650,6 @@ function getDraft(type) {
   }
   return S.drafts[type];
 }
-// 전표를 마치면 도장을 한 번 찍고 사라진다 (새 전표는 그 아래에서 바로 쓸 수 있음)
-function doneStamp(slip, label, iso) {
-  if (!slip) return;
-  slip.querySelector('.done-stamp')?.remove();
-  slip.insertAdjacentHTML('beforeend', `<div class="done-stamp" aria-hidden="true">${esc(label)}<small>${fmtDT(iso || new Date().toISOString())}</small></div>`);
-  const st = slip.querySelector('.done-stamp');
-  setTimeout(() => st.remove(), 2600);
-}
 function pageTx(el, type) {
   const T = TYPE[type];
   const d = getDraft(type);
@@ -683,28 +657,23 @@ function pageTx(el, type) {
   const stockAt = (p) => (d.location_id ? p.stock[d.location_id] || 0 : 0);
   const partnerLabel = type === 'in' ? '공급처' : '고객';
   const partners = S.partners.filter((p) => p.kind === 'both' || p.kind === (type === 'in' ? 'supplier' : 'customer'));
-  const locOpts = (sel) => S.locations.map((l) => `<option value="${l.id}" ${+sel === l.id ? 'selected' : ''}>${esc(l.name)}</option>`).join('');
-  el.innerHTML = `<div class="tx-page ${type}"><div class="slip">
-    <div class="slip-head">${stamp(type, 'lg')}<h1>${T.label} 전표</h1><div class="spacer"></div>
-      <span class="slip-meta">작성 ${esc(S.me.user.name)}</span><button class="text-btn" id="reset">${icon('refresh')} 초기화</button></div>
-    <div class="slip-fields">
-      <div class="sf"><label class="req" for="loc">${type === 'move' ? '보내는 위치' : '위치'}</label><div class="sf-c">
-        <select class="input" id="loc"><option value="">선택하세요</option>${locOpts(d.location_id)}</select></div></div>
-      ${type === 'move' ? `<div class="sf"><label class="req" for="to-loc">받는 위치</label><div class="sf-c"><span class="arrow">${icon('arrowRight')}</span>
-        <select class="input" id="to-loc"><option value="">선택하세요</option>${locOpts(d.to_location_id)}</select></div></div>` : ''}
-      ${type === 'in' || type === 'out' ? `<div class="sf"><label for="partner">${partnerLabel}</label><div class="sf-c">
-        <select class="input" id="partner"><option value="">선택 안 함</option>${partners.map((p) => `<option value="${p.id}" ${+d.partner_id === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>
-        <button class="text-btn" id="add-partner">${icon('plus')} 거래처 추가</button></div></div>` : ''}
-      <div class="sf"><label for="date">날짜</label><div class="sf-c">${d.date ? `<input class="input" id="date" type="datetime-local" value="${d.date}">` : '<input class="input" id="date" disabled placeholder="완료하는 시각으로 기록">'}
-        <button class="date-btn" id="date-btn" title="${d.date ? '완료 시각으로 기록' : '날짜 직접 지정'}" aria-label="${d.date ? '완료 시각으로 기록' : '날짜 직접 지정'}">${d.date ? icon('x') : icon('calendar')}</button></div></div>
+  el.innerHTML = `<div class="tx-page ${type}">
+    <div class="tx-head"><h1>${T.label} ${icon('help')}</h1><div class="spacer"></div><button class="text-btn" id="reset">초기화</button></div>
+    <div class="tx-row"><label class="req">위치</label>
+      <select class="input" id="loc"><option value="">${type === 'move' ? '현재 위치' : '선택하세요'}</option>${S.locations.map((l) => `<option value="${l.id}" ${+d.location_id === l.id ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select>
+      ${type === 'move' ? `<span class="arrow">${icon('arrowRight')}</span><select class="input" id="to-loc"><option value="">새 위치</option>${S.locations.map((l) => `<option value="${l.id}" ${+d.to_location_id === l.id ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select>` : ''}
     </div>
-    <div class="slip-tools"><div class="items-label">제품</div>
+    ${type === 'in' || type === 'out' ? `<div class="tx-row"><label>${partnerLabel}</label><select class="input" id="partner"><option value="">선택 안 함</option>${partners.map((p) => `<option value="${p.id}" ${+d.partner_id === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>
+      <button class="text-btn" id="add-partner">${icon('plus')} 거래처 추가</button></div>` : ''}
+    <div class="tx-row"><label>날짜</label>${d.date ? `<input class="input" id="date" type="datetime-local" value="${d.date}">` : '<input class="input" id="date" disabled placeholder="현재">'}
+      <button class="date-btn" id="date-btn" title="${d.date ? '현재 시각으로' : '날짜 지정'}">${d.date ? icon('x') : icon('calendar')}</button></div>
+    <div class="items-head"><div class="items-label">제품 목록</div>
       <button class="btn" id="batch">${icon('batch')} 일괄 선택</button><button class="btn" id="import">${icon('excel')} 엑셀 가져오기</button><button class="btn" id="scan">${icon('scan')} 바코드 스캔</button></div>
-    <table class="items-table"><thead><tr><th class="col-no">번호</th><th>제품</th><th class="col-stock">현재고</th>
-      <th class="col-qty"><span class="req">${type === 'adjust' ? '조정 후 수량' : T.label + ' 수량'}</span></th>${type === 'move' ? '' : '<th class="col-after">변경 후</th>'}<th class="col-x"><span class="sr-only">삭제</span></th></tr></thead>
+    <table class="items-table"><thead><tr><th class="col-x"></th><th>제품</th>${type === 'adjust' ? '<th class="col-stock">현재고</th>' : '<th class="col-stock">현재고</th>'}
+      <th class="col-qty"><span class="req">${type === 'adjust' ? '조정 수량' : T.label + ' 수량'}</span></th><th class="col-after">${type === 'move' ? '' : '변경 후'}</th></tr></thead>
       <tbody id="items"></tbody></table>
-    <div class="items-summary"><span id="cnt"></span><span>합계 수량<b id="sum"></b></span></div></div>
-    <div class="memo-box"><textarea id="memo" placeholder="메모 (예: 거래명세서 번호, 사유)" aria-label="메모">${esc(d.memo)}</textarea><div class="memo-foot">메모는 히스토리에 함께 남습니다.</div></div>
+    <div class="items-summary"><span id="cnt"></span><span>총 수량<b id="sum"></b></span></div>
+    <div class="memo-box"><textarea id="memo" placeholder="메모 입력">${esc(d.memo)}</textarea><div class="memo-foot">메모는 히스토리에서 함께 확인할 수 있습니다.</div></div>
     <div class="tx-actions"><button class="btn btn-accent btn-lg" id="submit">${T.label} 완료</button><button class="btn btn-lg" id="save-draft">임시 저장</button></div>
   </div>`;
 
@@ -715,15 +684,14 @@ function pageTx(el, type) {
       const cur = stockAt(p);
       const q = Number(it.qty) || 0;
       const after = type === 'in' ? cur + q : type === 'adjust' ? q : cur - q;
-      return `<tr class="item-row" data-idx="${idx}"><td class="col-no">${idx + 1}</td>
-        <td class="col-name"><div class="p-name">${esc(p.name)}</div><div class="p-sub"><span>${esc(p.sku)}</span>${p.barcode ? `<span>${esc(p.barcode)}</span>` : ''}</div></td>
+      return `<tr class="item-row" data-idx="${idx}"><td class="col-x"><button class="x-btn" data-rm="${idx}">${icon('x')}</button></td>
+        <td class="col-name"><div class="p-name">${esc(p.name)}</div><div class="p-sub">${esc(p.sku)}${p.barcode ? ' · ' + esc(p.barcode) : ''}</div></td>
         <td class="col-stock">${d.location_id ? `${fmtNum(cur)}` : '-'}</td>
-        <td class="col-qty"><input class="input qty-input" type="number" inputmode="numeric" min="0" data-qty="${idx}" value="${esc(it.qty)}" aria-label="${esc(p.name)} 수량"></td>
-        ${type === 'move' ? '' : `<td class="col-after ${after < 0 ? 'qty-low' : ''}">${!d.location_id ? '' : fmtNum(after)}</td>`}
-        <td class="col-x"><button class="x-btn" data-rm="${idx}" aria-label="${esc(p.name)} 빼기">${icon('x')}</button></td></tr>`;
+        <td class="col-qty"><input class="input qty-input" type="number" inputmode="numeric" min="0" data-qty="${idx}" value="${esc(it.qty)}"></td>
+        <td class="col-after ${after < 0 ? 'qty-low' : ''}">${type === 'move' || !d.location_id ? '' : fmtNum(after)}</td></tr>`;
     }).join('');
-    $('#items', el).innerHTML = rows + `<tr class="search-row"><td class="col-no">${d.items.length + 1}</td><td colspan="${type === 'move' ? 4 : 5}"><div class="prod-search">${icon('search')}
-      <input class="input" id="psearch" placeholder="제품 이름, SKU, 바코드로 찾아 추가" autocomplete="off" aria-label="제품 검색"><div class="dropdown hidden" id="pdrop"></div></div></td></tr>`;
+    $('#items', el).innerHTML = rows + `<tr class="search-row"><td class="col-x col-pad"></td><td colspan="4"><div class="prod-search">${icon('search')}
+      <input class="input" id="psearch" placeholder="제품 검색 (이름, SKU, 바코드)" autocomplete="off"><div class="dropdown hidden" id="pdrop"></div></div></td></tr>`;
     bindSearch();
     summary();
   };
@@ -835,15 +803,14 @@ function pageTx(el, type) {
     }
     btn.disabled = true;
     try {
-      const t = await tapi('POST', '/transactions', { type, ...d, date: d.date ? new Date(d.date).toISOString() : null, allow_negative: allow,
+      await tapi('POST', '/transactions', { type, ...d, date: d.date ? new Date(d.date).toISOString() : null, allow_negative: allow,
         items: d.items.map((i) => ({ product_id: i.product_id, qty: Number(i.qty) })) });
       S.drafts[type] = null; localStorage.removeItem(`sb_draft_${S.teamId}_${type}`);
       const keep = { location_id: d.location_id, to_location_id: d.to_location_id };
       await Promise.all([refreshProducts(), refreshLocations()]);
       Object.assign(getDraft(type), keep);
-      toast(`${T.label} 완료: ${t.items.length}개 품목, ${fmtNum(t.items.reduce((a, i) => a + i.qty, 0))}개`);
+      toast(`${T.label} 완료되었습니다.`);
       pageTx(el, type);
-      doneStamp($('.slip', el), `${T.label} 완료`, t.date);
     } catch (e) { errToast(e); btn.disabled = false; }
   };
   drawItems();
@@ -929,13 +896,15 @@ async function pageHistory(el) {
   if (!rows.length) { list.innerHTML = `<div class="empty">${icon('history')}<div>내역이 없습니다.</div></div>`; return; }
   list.innerHTML = rows.map((t) => {
     const T = TYPE[t.type];
-    const locs = t.type === 'move' ? `${esc(t.location_name || '')}<span class="loc-arrow" aria-label="에서">→</span>${esc(t.to_location_name || '')}` : esc(t.location_name || '');
+    const locs = t.type === 'in' ? `<span class="chip to">To</span>${esc(t.location_name || '')}`
+      : t.type === 'move' ? `<span class="chip from">From</span>${esc(t.location_name || '')} <span class="chip to">To</span>${esc(t.to_location_name || '')}`
+      : t.type === 'out' ? `<span class="chip from">From</span>${esc(t.location_name || '')}` : `<span class="chip at">At</span>${esc(t.location_name || '')}`;
     return `<div class="hist-item ${H.selected === t.id ? 'active' : ''}" data-tx="${t.id}">
-      ${stamp(t.type)}
+      <svg class="i t-ico" viewBox="0 0 24 24" style="color:${T.color};stroke-width:2.2">${ICON_PATHS[T.icon]}</svg>
       <div class="h-main"><div class="h-type">${T.label}${t.order_no ? ` <span class="badge gray">${esc(t.order_no)}${t.order_role === 'return' ? ' 반품' : ''}</span>` : ''}</div>
         <div class="h-count">${t.item_count}개 품목 / ${fmtNum(t.total_qty)}개</div>
         <div class="h-names">${esc(t.product_names || '')}${t.item_count > 3 ? ` 외 ${t.item_count - 3}개` : ''}</div>
-        <div class="h-locs">${locs}${t.partner_name ? `<span class="muted">, ${esc(t.partner_name)}</span>` : ''}</div></div>
+        <div class="h-locs">${locs}${t.partner_name ? ` <span class="muted">· ${esc(t.partner_name)}</span>` : ''}</div></div>
       <div class="h-right"><b>${fmtDate(t.date)}</b> ${fmtTime(t.date)}<div>${esc(t.user_name || '')}</div></div></div>`;
   }).join('');
   list.onclick = (e) => { const it = e.target.closest('[data-tx]'); if (it) selectTx(el, +it.dataset.tx); };
@@ -947,7 +916,7 @@ async function selectTx(el, id, silent) {
   let t;
   try { t = await tapi('GET', `/transactions/${id}`); } catch (e) { return errToast(e); }
   const T = TYPE[t.type];
-  const html = `<div class="detail-head">${stamp(t.type, 'lg')}
+  const html = `<div class="detail-head"><svg class="i" viewBox="0 0 24 24" style="color:${T.color};width:24px;height:24px;stroke-width:2.2">${ICON_PATHS[T.icon]}</svg>
       <h2>${T.label}</h2><div style="flex:1"></div>${can('manager') ? `<button class="btn btn-sm btn-danger" id="tx-del">${icon('trash')} 삭제</button>` : ''}</div>
     <dl class="kv"><dt>거래일</dt><dd>${fmtDT(t.date)}</dd><dt>작성자</dt><dd>${esc(t.user_name || '-')} <span class="muted">${esc(t.user_email || '')}</span></dd>
       <dt>${t.type === 'move' ? '현재 위치' : '위치'}</dt><dd>${esc(t.location_name || '(삭제된 위치)')}</dd>
@@ -989,19 +958,19 @@ async function pageAnalytics(el) {
   const y = (v) => H - pb - (v / max) * (H - pb - 10);
   const ticks = [0, max / 2, max].map((v) => Math.round(v));
   const svg = `<svg class="chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="일별 입출고 수량">
-    ${ticks.map((t) => `<line x1="${pl}" x2="${W}" y1="${y(t)}" y2="${y(t)}" style="stroke:var(--rule-2)"/><text x="${pl - 6}" y="${y(t) + 4}" font-size="11" style="fill:var(--ink-3)" text-anchor="end">${fmtNum(t)}</text>`).join('')}
+    ${ticks.map((t) => `<line x1="${pl}" x2="${W}" y1="${y(t)}" y2="${y(t)}" stroke="#eef0f3"/><text x="${pl - 6}" y="${y(t) + 4}" font-size="11" fill="#8b95a1" text-anchor="end">${fmtNum(t)}</text>`).join('')}
     ${series.map((s, i) => { const x = pl + i * bw, w = Math.max(1, bw / 2 - 1.5);
-      return `<rect x="${x + 1}" y="${y(s.in)}" width="${w}" height="${H - pb - y(s.in)}" style="fill:var(--in)" rx="1.5"><title>${s.k} 입고 ${fmtNum(s.in)}</title></rect>
-        <rect x="${x + 1 + w + 1}" y="${y(s.out)}" width="${w}" height="${H - pb - y(s.out)}" style="fill:var(--out)" rx="1.5"><title>${s.k} 출고 ${fmtNum(s.out)}</title></rect>
-        ${i % Math.ceil(series.length / 8) === 0 ? `<text x="${x + bw / 2}" y="${H - 6}" font-size="11" style="fill:var(--ink-3)" text-anchor="middle">${s.k.slice(5)}</text>` : ''}`; }).join('')}</svg>`;
+      return `<rect x="${x + 1}" y="${y(s.in)}" width="${w}" height="${H - pb - y(s.in)}" fill="#3d6af2" rx="1.5"><title>${s.k} 입고 ${fmtNum(s.in)}</title></rect>
+        <rect x="${x + 1 + w + 1}" y="${y(s.out)}" width="${w}" height="${H - pb - y(s.out)}" fill="#f04452" rx="1.5"><title>${s.k} 출고 ${fmtNum(s.out)}</title></rect>
+        ${i % Math.ceil(series.length / 8) === 0 ? `<text x="${x + bw / 2}" y="${H - 6}" font-size="11" fill="#8b95a1" text-anchor="middle">${s.k.slice(5)}</text>` : ''}`; }).join('')}</svg>`;
   el.innerHTML = `${pageHead('대시보드', '분석', `<select class="input" id="an-days" style="width:130px">${[7, 30, 90, 365].map((d) => `<option value="${d}" ${days === d ? 'selected' : ''}>최근 ${d}일</option>`).join('')}</select>`)}
     <div class="kpis">
       <div class="card kpi"><div class="k-label">총 품목</div><div class="k-val">${fmtNum(a.product_count)}</div></div>
       <div class="card kpi"><div class="k-label">총 재고 수량</div><div class="k-val">${fmtNum(a.total_qty)}</div></div>
       <div class="card kpi"><div class="k-label">재고 가치 (구매가)</div><div class="k-val">${won(a.stock_value)}</div></div>
       <div class="card kpi"><div class="k-label">안전재고 미달</div><div class="k-val" style="color:${a.low_stock.length ? 'var(--out)' : 'inherit'}">${fmtNum(a.low_stock.length)}</div></div></div>
-    <div class="card"><h3>일별 입출고 수량</h3><div class="legend"><span><i style="background:var(--in)"></i>입고 ${fmtNum(series.reduce((s, x) => s + x.in, 0))}</span><span><i style="background:var(--out)"></i>출고 ${fmtNum(series.reduce((s, x) => s + x.out, 0))}</span>
-      <span class="muted">입고 ${a.counts.in || 0}건, 출고 ${a.counts.out || 0}건, 이동 ${a.counts.move || 0}건, 조정 ${a.counts.adjust || 0}건</span></div>${svg}</div>
+    <div class="card"><h3>일별 입출고 수량</h3><div class="legend"><span><i style="background:#3d6af2"></i>입고 ${fmtNum(series.reduce((s, x) => s + x.in, 0))}</span><span><i style="background:#f04452"></i>출고 ${fmtNum(series.reduce((s, x) => s + x.out, 0))}</span>
+      <span class="muted">· 입고 ${a.counts.in || 0}건 · 출고 ${a.counts.out || 0}건 · 이동 ${a.counts.move || 0}건 · 조정 ${a.counts.adjust || 0}건</span></div>${svg}</div>
     <div class="cards-2"><div class="card"><h3>출고 많은 제품 TOP 10</h3>${a.top_out.map((t, i) => `<div class="list-row"><span><span class="muted">${i + 1}.</span> ${esc(t.name)}</span><b>${fmtNum(t.qty)}</b></div>`).join('') || '<div class="muted">출고 내역이 없습니다.</div>'}</div>
       <div class="card"><h3>위치별 재고</h3>${S.locations.map((l) => `<div class="list-row"><span>${esc(l.name)}</span><b>${fmtNum(l.total_qty)}</b></div>`).join('')}</div></div>`;
   $('#an-days', el).onchange = (e) => { S.anDays = +e.target.value; pageAnalytics(el); };
@@ -1050,8 +1019,7 @@ function pageInventory(el) {
         <div class="spacer"></div><button class="text-btn" id="iv-sort" title="정렬">${esc(SORTS[V.sort])} ${icon('sort')}</button></div>
       <div class="inv-count" id="iv-count"></div><div id="iv-rows"></div></div>
       <div class="inv-detail" id="iv-detail"></div></div>`;
-  const anyImg = S.products.some((p) => p.image);
-  const rowHTML = (p) => `<div class="inv-row ${V.sel === p.id ? 'active' : ''}" data-id="${p.id}">${p.image ? `<img class="thumb" src="${p.image}" alt="">` : anyImg ? '<div class="thumb"></div>' : ''}
+  const rowHTML = (p) => `<div class="inv-row ${V.sel === p.id ? 'active' : ''}" data-id="${p.id}">${p.image ? `<img class="thumb" src="${p.image}">` : '<div class="thumb"></div>'}
     <div class="ir-main"><div class="ir-name">${esc(p.name)}</div><div class="ir-sub">${esc(productSub(p))}</div></div>
     <div class="ir-qty ${p.safety_stock > 0 && p.total < p.safety_stock ? 'qty-low' : ''}">${fmtNum(qtyOf(p))}</div></div>`;
   const draw = () => {
@@ -1078,10 +1046,10 @@ function pageInventory(el) {
     const box = $('#iv-detail', el);
     const p = S.products.find((x) => x.id === V.sel);
     if (!p) { box.innerHTML = '<div class="placeholder">제품을 선택하세요.</div>'; return; }
-    box.innerHTML = `<div class="ivd-head">${p.image ? `<img class="thumb lg" src="${p.image}" alt="">` : ''}
-        <div class="ir-main"><div class="ivd-name">${esc(p.name)}</div><div class="ir-sub">${esc(productSub(p))}</div><div class="ir-sub">${esc(p.sku)}${p.barcode ? '&nbsp;&nbsp;' + esc(p.barcode) : ''}</div></div>
+    box.innerHTML = `<div class="ivd-head">${p.image ? `<img class="thumb lg" src="${p.image}">` : '<div class="thumb lg"></div>'}
+        <div class="ir-main"><div class="ivd-name">${esc(p.name)}</div><div class="ir-sub">${esc(productSub(p))}</div><div class="ir-sub">${esc(p.sku)}${p.barcode ? ' · ' + esc(p.barcode) : ''}</div></div>
         <div class="ivd-total">${fmtNum(p.total)}</div><button class="btn btn-ghost btn-icon" id="ivd-edit" title="제품 편집">${icon('edit')}</button></div>
-      <div class="ivd-actions">${['in', 'out', 'move', 'adjust'].map((t) => `<button class="btn btn-sm" data-go="${t}">${stamp(t, 'sm')}${TYPE[t].label}</button>`).join('')}</div>
+      <div class="ivd-actions">${['in', 'out', 'move', 'adjust'].map((t) => `<button class="btn btn-sm" data-go="${t}" style="color:${TYPE[t].color}">${TYPE[t].label}</button>`).join('')}</div>
       <div class="ivd-sec">${S.locations.length}개 위치</div>
       ${S.locations.map((l) => `<div class="ivd-loc ${+V.loc === l.id ? 'hl' : ''}"><span>${icon('pin')} ${esc(l.name)}</span><b>${fmtNum(p.stock[l.id] || 0)}</b></div>`).join('')}
       <div class="ivd-sec">최근 히스토리</div><div id="ivd-hist" class="muted" style="padding:12px 16px">불러오는 중…</div>`;
@@ -1095,7 +1063,7 @@ function pageInventory(el) {
     try {
       const full = await tapi('GET', `/products/${p.id}`);
       if (V.sel !== p.id || !$('#ivd-hist', el)) return;
-      $('#ivd-hist', el).outerHTML = full.history.slice(0, 8).map((h) => `<div class="ivd-loc"><span>${stamp(h.type, 'sm')}<span class="muted" style="font-size:13px">${fmtDT(h.date)}, ${esc(h.user_name || '')}</span></span>
+      $('#ivd-hist', el).outerHTML = full.history.slice(0, 8).map((h) => `<div class="ivd-loc"><span><b class="c-${h.type}">${TYPE[h.type].label}</b> <span class="muted" style="font-size:12px">${fmtDT(h.date)} · ${esc(h.user_name || '')}</span></span>
         <b>${h.type === 'adjust' ? '→ ' + fmtNum(h.qty) : h.type === 'move' ? fmtNum(h.qty) : (h.delta > 0 ? '+' : '') + fmtNum(h.delta)}</b></div>`).join('') || '<div class="muted" style="padding:12px 16px">내역이 없습니다.</div>';
     } catch {}
   };
@@ -1261,7 +1229,7 @@ function pageProducts(el) {
     const listVals = field === 'brand' || field === 'category' ? S.products.map((x) => x[field]) : field.startsWith('attr:') ? S.products.map((x) => x.attrs?.[field.slice(5)]) : [];
     modal({
       title: `${label} 수정`,
-      body: (type === 'image' ? `<div class="pf-photo" id="be-img" style="width:110px;height:110px;margin:0 auto"><span class="cam">${icon('camera')}사진</span></div>`
+      body: (type === 'image' ? `<div class="pf-photo" id="be-img" style="width:110px;height:110px;margin:0 auto"><span class="cam">📷</span></div>`
         : type === 'money' ? `<div class="pf-money"><span>₩</span><input class="input" id="be-val" type="number" min="0" placeholder="0"></div>`
         : `<input class="input" id="be-val" ${type === 'number' ? 'type="number" min="0"' : ''} placeholder="${esc(label)}" list="be-dl"><datalist id="be-dl">${[...new Set(listVals.filter(Boolean))].map((v) => `<option value="${esc(v)}">`).join('')}</datalist>`)
         + `<p class="muted" style="text-align:center;font-size:13px;margin:12px 0 0">선택된 제품 ${fmtNum(n)}개의 ${esc(label)}을(를) 한 번에 변경합니다.${type === 'text' && field !== 'name' ? '<br>비워두면 값이 지워집니다.' : ''}</p>`,
@@ -1331,10 +1299,10 @@ function productQuickEdit(p, after) {
   modal({
     title: '제품 수정', wide: true,
     body: `<div class="pf-top"><div class="pf-fields">
-        <div class="pf-row"><label class="req">SKU</label><div class="pf-inline"><input class="input" data-k="sku" value="${esc(v.sku)}"><button class="btn" id="qe-sku">자동 생성</button></div></div>
+        <div class="pf-row"><label class="req">SKU</label><div class="pf-inline"><input class="input" data-k="sku" value="${esc(v.sku)}"><button class="btn btn-green" id="qe-sku">자동 생성</button></div></div>
         <div class="pf-row"><label class="req">제품명</label><div><input class="input" data-k="name" value="${esc(v.name)}"></div></div>
-        <div class="pf-row"><label>바코드</label><div class="pf-inline"><input class="input" data-k="barcode" value="${esc(v.barcode)}"><button class="btn btn-icon" id="qe-scan">${icon('scan')}</button><button class="btn" id="qe-bc">자동 생성</button></div></div>
-      </div><div class="pf-photo" id="qe-photo">${v.image ? `<img src="${v.image}">` : `<span class="cam">${icon('camera')}사진</span>`}</div></div>
+        <div class="pf-row"><label>바코드</label><div class="pf-inline"><input class="input" data-k="barcode" value="${esc(v.barcode)}"><button class="btn btn-icon" id="qe-scan">${icon('scan')}</button><button class="btn btn-green" id="qe-bc">자동 생성</button></div></div>
+      </div><div class="pf-photo" id="qe-photo">${v.image ? `<img src="${v.image}">` : '<span class="cam">📷</span>'}</div></div>
       <hr class="qe-hr">
       ${row('브랜드', 'brand', v.brand, opts(S.products.map((x) => x.brand)))}${row('카테고리', 'category', v.category, opts(S.products.map((x) => x.category)))}
       ${(S.attributes || []).map((a) => row(a.name, 'attr' + a.id, v.attrs[a.id] || '', opts(S.products.map((x) => x.attrs?.[a.id])))).join('')}
@@ -1611,7 +1579,7 @@ async function pageOrder(el, page, sub) {
       <tfoot><tr><td>합계</td><td class="num">${fmtNum(tot.qty)}</td><td class="num">${fmtNum(tot.done)}</td><td class="num">${fmtNum(tot.qty - tot.done)}</td><td class="num">${fmtNum(tot.ret)}</td><td></td><td class="num"><b>${won(o.amount)}</b></td></tr></tfoot></table></div>
     <h3 class="sec-title">${K.done}·반품 내역</h3>
     ${o.transactions.length ? `<div class="table-wrap"><table class="tbl"><thead><tr><th>일시</th><th>구분</th><th>위치</th><th class="num">수량</th><th>작성자</th></tr></thead><tbody>
-      ${o.transactions.map((t) => `<tr class="clickable" data-tx="${t.id}"><td>${fmtDT(t.date)}</td><td><span class="type-cell">${stamp(t.type, 'sm')}${t.order_role === 'return' ? '반품' : K.done}</span></td>
+      ${o.transactions.map((t) => `<tr class="clickable" data-tx="${t.id}"><td>${fmtDT(t.date)}</td><td><span class="badge ${t.order_role === 'return' ? 'red' : ''}">${t.order_role === 'return' ? '반품' : K.done}</span></td>
         <td>${esc(t.location_name || '-')}</td><td class="num">${fmtNum(t.total_qty)}</td><td>${esc(t.user_name || '')}</td></tr>`).join('')}</tbody></table></div>
       <p class="muted" style="font-size:13px">내역을 잘못 입력했다면 히스토리에서 삭제하세요. 삭제하면 재고와 이 ${K.doc}의 ${K.done} 수량이 함께 되돌려집니다.</p>`
       : `<div class="muted" style="padding:12px 0">${o.status === 'draft' ? `주문을 확정하면 ${K.done} 처리를 할 수 있습니다.` : `아직 ${K.done}된 내역이 없습니다.`}</div>`}</div>`;
@@ -1663,19 +1631,16 @@ function orderForm(el, kind, id) {
   }
   const st = S.of, v = st.v;
   const prod = (pid) => S.products.find((p) => p.id === pid);
-  el.innerHTML = `<div class="tx-page order-form ${K.tx}"><div class="slip">
-    <div class="slip-head"><span class="stamp lg ${K.tx}" aria-hidden="true">${kind === 'purchase' ? '발' : '판'}</span><h1>${K.doc}</h1>
-      <span class="slip-meta">${id ? esc(st.no) + ' 편집' : '새로 작성'}</span><div class="spacer"></div>${id ? '' : `<button class="text-btn" id="of-reset">${icon('refresh')} 초기화</button>`}</div>
-    <div class="slip-fields">
-      <div class="sf"><label for="of-partner">${K.partner}</label><div class="sf-c"><select class="input" id="of-partner"><option value="">선택 안 함</option>${partnersFor(kind).map((p) => `<option value="${p.id}" ${+v.partner_id === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>
-        <button class="text-btn" id="of-add-partner">${icon('plus')} 거래처 추가</button></div></div>
-      <div class="sf"><label class="req" for="of-date">주문일</label><div class="sf-c"><input class="input" type="date" id="of-date" value="${esc(v.order_date)}"></div></div>
-      <div class="sf"><label for="of-due">${K.done} 예정일</label><div class="sf-c"><input class="input" type="date" id="of-due" value="${esc(v.due_date)}"></div></div>
-    </div>
-    <div class="slip-tools"><div class="items-label">제품</div><button class="btn" id="of-batch">${icon('batch')} 일괄 선택</button><button class="btn" id="of-scan">${icon('scan')} 바코드 스캔</button></div>
-    <table class="items-table"><thead><tr><th class="col-no">번호</th><th>제품</th><th class="col-qty"><span class="req">수량</span></th><th class="col-qty">${K.priceLabel}</th><th class="col-amt">금액</th><th class="col-x"><span class="sr-only">삭제</span></th></tr></thead><tbody id="of-items"></tbody></table>
-    <div class="items-summary"><span id="of-cnt"></span><span>합계 수량<b id="of-sum"></b><span style="margin-left:24px">합계 금액</span><b id="of-amt"></b></span></div></div>
-    <div class="memo-box"><textarea id="of-memo" placeholder="메모 (예: 결제 조건, 배송 요청)" aria-label="메모">${esc(v.memo)}</textarea><div class="memo-foot">메모는 ${K.doc}와 인쇄물에 표시됩니다.</div></div>
+  el.innerHTML = `<div class="tx-page order-form ${K.tx}">
+    <div class="tx-head"><h1>${id ? `${esc(st.no)} 편집` : `${K.doc} 작성`}</h1><div class="spacer"></div>${id ? '' : '<button class="text-btn" id="of-reset">초기화</button>'}</div>
+    <div class="tx-row"><label>${K.partner}</label><select class="input" id="of-partner"><option value="">선택 안 함</option>${partnersFor(kind).map((p) => `<option value="${p.id}" ${+v.partner_id === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>
+      <button class="text-btn" id="of-add-partner">${icon('plus')} 거래처 추가</button></div>
+    <div class="tx-row"><label class="req">주문일</label><input class="input" type="date" id="of-date" value="${esc(v.order_date)}"></div>
+    <div class="tx-row"><label>${K.done} 예정일</label><input class="input" type="date" id="of-due" value="${esc(v.due_date)}"></div>
+    <div class="items-head"><div class="items-label">제품 목록</div><button class="btn" id="of-batch">${icon('batch')} 일괄 선택</button><button class="btn" id="of-scan">${icon('scan')} 바코드 스캔</button></div>
+    <table class="items-table"><thead><tr><th class="col-x"></th><th>제품</th><th class="col-qty"><span class="req">수량</span></th><th class="col-qty">${K.priceLabel}</th><th class="col-amt">금액</th></tr></thead><tbody id="of-items"></tbody></table>
+    <div class="items-summary"><span id="of-cnt"></span><span>총 수량<b id="of-sum"></b><span style="margin-left:24px">합계 금액</span><b id="of-amt"></b></span></div>
+    <div class="memo-box"><textarea id="of-memo" placeholder="메모 입력">${esc(v.memo)}</textarea><div class="memo-foot">메모는 ${K.doc}와 인쇄물에 표시됩니다.</div></div>
     <div class="tx-actions">${id ? `<button class="btn btn-accent btn-lg" id="of-save">저장</button>${st.status === 'draft' ? `<button class="btn btn-lg" id="of-save-open">저장 후 주문 확정</button>` : ''}`
       : `<button class="btn btn-accent btn-lg" id="of-open">주문 확정</button><button class="btn btn-lg" id="of-draft">임시 저장</button>`}
       <button class="btn btn-lg btn-ghost" id="of-cancel">취소</button></div></div>`;
@@ -1683,15 +1648,13 @@ function orderForm(el, kind, id) {
     $('#of-items', el).innerHTML = v.items.map((it, idx) => {
       const p = prod(it.product_id);
       const locked = it.done_qty > 0 || it.returned_qty > 0;
-      const name = esc(p ? p.name : it.product_name);
-      return `<tr class="item-row"><td class="col-no">${idx + 1}</td>
-        <td class="col-name"><div class="p-name">${name}</div><div class="p-sub">${p ? `<span>${esc(p.sku)}</span><span>현재고 ${fmtNum(p.total)}</span>` : '<span>삭제된 제품</span>'}${locked ? `<span class="c-${K.tx}">${K.done} ${fmtNum(it.done_qty)}</span>` : ''}</div></td>
-        <td class="col-qty"><input class="input qty-input" type="number" min="${it.done_qty || 1}" inputmode="numeric" data-f="qty" data-i="${idx}" value="${esc(it.qty)}" aria-label="${name} 수량"></td>
-        <td class="col-qty col-price"><input class="input qty-input" type="number" min="0" step="any" inputmode="decimal" data-f="unit_price" data-i="${idx}" value="${esc(it.unit_price)}" aria-label="${name} ${K.priceLabel}"></td>
-        <td class="col-amt" data-amt="${idx}">${won((+it.qty || 0) * (+it.unit_price || 0))}</td>
-        <td class="col-x">${locked ? '' : `<button class="x-btn" data-rm="${idx}" aria-label="${name} 빼기">${icon('x')}</button>`}</td></tr>`;
-    }).join('') + `<tr class="search-row"><td class="col-no">${v.items.length + 1}</td><td colspan="5" id="of-search"></td></tr>`;
-    productPicker($('#of-search', el), { onPick: (p) => { add(p); draw(); setTimeout(() => $('#of-search input', el)?.focus(), 0); }, meta: (p) => `현재고 ${fmtNum(p.total)}, ${won(p[K.priceKey])}` });
+      return `<tr class="item-row"><td class="col-x">${locked ? '' : `<button class="x-btn" data-rm="${idx}">${icon('x')}</button>`}</td>
+        <td class="col-name"><div class="p-name">${esc(p ? p.name : it.product_name)}</div><div class="p-sub">${p ? esc(p.sku) + ' · 현재고 ' + fmtNum(p.total) : '(삭제된 제품)'}${locked ? ` · <span class="c-${K.tx}">${K.done} ${fmtNum(it.done_qty)}</span>` : ''}</div></td>
+        <td class="col-qty"><input class="input qty-input" type="number" min="${it.done_qty || 1}" inputmode="numeric" data-f="qty" data-i="${idx}" value="${esc(it.qty)}"></td>
+        <td class="col-qty"><input class="input qty-input" type="number" min="0" step="any" inputmode="decimal" data-f="unit_price" data-i="${idx}" value="${esc(it.unit_price)}"></td>
+        <td class="col-amt" data-amt="${idx}">${won((+it.qty || 0) * (+it.unit_price || 0))}</td></tr>`;
+    }).join('') + '<tr class="search-row"><td class="col-x"></td><td colspan="4" id="of-search"></td></tr>';
+    productPicker($('#of-search', el), { onPick: (p) => { add(p); draw(); setTimeout(() => $('#of-search input', el)?.focus(), 0); }, meta: (p) => `현재고 ${fmtNum(p.total)} · ${won(p[K.priceKey])}` });
     sum();
   };
   const add = (p) => { const ex = v.items.find((i) => i.product_id === p.id); if (ex) ex.qty = (+ex.qty || 0) + 1; else v.items.push({ product_id: p.id, qty: 1, unit_price: p[K.priceKey] || 0 }); };
@@ -1856,9 +1819,9 @@ async function pageSalesReport(el) {
   const W = 800, H = 180, pl = 70, pb = 22, bw = (W - pl) / Math.max(1, series.length);
   const y = (val) => H - pb - (Math.max(0, val) / max) * (H - pb - 10);
   const chart = `<svg class="chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="일별 순매출">
-    ${[0, max / 2, max].map((tk) => `<line x1="${pl}" x2="${W}" y1="${y(tk)}" y2="${y(tk)}" style="stroke:var(--rule-2)"/><text x="${pl - 6}" y="${y(tk) + 4}" font-size="11" style="fill:var(--ink-3)" text-anchor="end">${won(Math.round(tk))}</text>`).join('')}
-    ${series.map((s, i) => `<rect x="${pl + i * bw + 1}" y="${y(s.v)}" width="${Math.max(1, bw - 2)}" height="${H - pb - y(s.v)}" style="fill:var(--brand)" rx="1.5"><title>${s.k} ${won(s.v)}</title></rect>
-      ${i % Math.ceil(series.length / 8) === 0 ? `<text x="${pl + i * bw + bw / 2}" y="${H - 5}" font-size="11" style="fill:var(--ink-3)" text-anchor="middle">${s.k.slice(5)}</text>` : ''}`).join('')}</svg>`;
+    ${[0, max / 2, max].map((tk) => `<line x1="${pl}" x2="${W}" y1="${y(tk)}" y2="${y(tk)}" stroke="#eef0f3"/><text x="${pl - 6}" y="${y(tk) + 4}" font-size="11" fill="#8b95a1" text-anchor="end">${won(Math.round(tk))}</text>`).join('')}
+    ${series.map((s, i) => `<rect x="${pl + i * bw + 1}" y="${y(s.v)}" width="${Math.max(1, bw - 2)}" height="${H - pb - y(s.v)}" fill="var(--primary)" rx="1.5"><title>${s.k} ${won(s.v)}</title></rect>
+      ${i % Math.ceil(series.length / 8) === 0 ? `<text x="${pl + i * bw + bw / 2}" y="${H - 5}" font-size="11" fill="#8b95a1" text-anchor="middle">${s.k.slice(5)}</text>` : ''}`).join('')}</svg>`;
   const prodRows = r.products, partRows = r.partners;
   $('#sr-body', el).innerHTML = `<div class="kpis kpis-6">
       <div class="card kpi"><div class="k-label">판매액</div><div class="k-val">${won(t.sales)}</div></div>
@@ -1943,7 +1906,7 @@ async function pageTeam(el) {
         <div class="set-row"><label>팀 이름</label><input class="input" id="t-name" value="${esc(t.name)}" ${dis}></div>
         <div class="set-row"><label>팀 메모</label><textarea class="input" id="t-memo" rows="4" placeholder="팀에 대한 메모를 간단히 적어주세요." ${dis}>${esc(t.memo || '')}</textarea></div>
         <div class="set-row"><label>시간대</label><select class="input" id="t-tz" ${dis}>${opt(TZ_LIST.some(([z]) => z === st.timezone) ? TZ_LIST : [[st.timezone, st.timezone], ...TZ_LIST], st.timezone)}</select></div>
-      </div><div class="ts-logo ${owner ? '' : 'ro'}" id="t-logo" title="팀 로고">${logo ? `<img src="${logo}">` : icon('camera')}</div></div>
+      </div><div class="ts-logo ${owner ? '' : 'ro'}" id="t-logo" title="팀 로고">${logo ? `<img src="${logo}">` : '<span>📷</span>'}</div></div>
       ${save('s-info')}</section>
     <section class="set-sec" data-sec="co"><h3>회사 정보</h3>
       ${[['name', '상호'], ['biz_no', '등록번호'], ['address', '주소'], ['ceo', '대표자명'], ['phone', '전화번호'], ['email', '이메일']].map(([k, l]) =>
@@ -2324,35 +2287,12 @@ async function renderJoin(token) {
   try { info = await api('GET', `/join/${token}`); } catch (e) { toast(e.message, true); localStorage.removeItem('sb_join'); return go('/teams'); }
   localStorage.removeItem('sb_join');
   if (info.member) { toast('이미 참여한 팀입니다.'); return go(`/t/${info.team_id}/inventory`); }
-  view().innerHTML = `<div class="auth-wrap"><div class="auth-side"><div class="brand"><div class="brand-logo">${LOGO}</div>StockBox</div>
-      <div class="auth-pitch"><h2>${esc(info.name)}</h2><p>이 팀의 재고 장부에 초대받았습니다.</p></div><div></div></div>
-    <div class="auth-main"><div class="auth-card"><h1>팀 초대</h1><p class="sub"><b>${esc(info.name)}</b> 팀에 멤버로 참여할까요?</p>
-    <button class="btn btn-primary btn-lg btn-block" id="jn-ok">팀에 참여</button><button class="btn btn-block" style="margin-top:8px" id="jn-no">참여하지 않음</button></div></div></div>`;
+  view().innerHTML = `<div class="auth-wrap"><div class="auth-card"><div class="brand"><div class="brand-logo">${BOLT}</div>StockBox</div>
+    <h1>팀 초대</h1><p class="sub"><b>${esc(info.name)}</b> 팀에 멤버로 참여할까요?</p>
+    <button class="btn btn-primary btn-lg btn-block" id="jn-ok">참여하기</button><button class="btn btn-block" style="margin-top:8px" id="jn-no">취소</button></div></div>`;
   $('#jn-ok').onclick = async () => { try { const r = await api('POST', `/join/${token}`); await loadMe(); toast('팀에 참여했습니다.'); go(`/t/${r.team_id}/inventory`); } catch (e) { errToast(e); } };
   $('#jn-no').onclick = () => go('/teams');
 }
-
-// ---------------- 접근성: 아이콘만 있는 버튼에 이름 붙이기, 클릭 가능한 행을 키보드로 열기 ----------------
-const ICON_NAMES = { x: '닫기', menu: '메뉴', more: '더보기', left: '이전', scan: '바코드 스캔', edit: '편집', trash: '삭제', refresh: '새로고침',
-  calendar: '날짜 지정', plus: '추가', search: '검색', print: '인쇄', export: '내보내기', filter: '필터', sort: '정렬' };
-const CLICKABLE = '#team-switch, .hist-item, .inv-row, tr.clickable, .team-card[data-team], .nav-item[data-toggle], .pf-photo, .ts-logo:not(.ro), .hist-sort, .m-item, .pick-row';
-let a11yQueued = false;
-new MutationObserver(() => {
-  if (a11yQueued) return;
-  a11yQueued = true;
-  requestAnimationFrame(() => {
-    a11yQueued = false;
-    for (const b of document.querySelectorAll('button:not([aria-label])')) {
-      if (b.textContent.trim()) continue;
-      const name = b.title || ICON_NAMES[b.querySelector('svg[data-icon]')?.dataset.icon];
-      if (name) b.setAttribute('aria-label', name);
-    }
-    for (const r of document.querySelectorAll(CLICKABLE)) if (!r.hasAttribute('tabindex')) r.tabIndex = 0;
-  });
-}).observe(document.body, { childList: true, subtree: true });
-document.addEventListener('keydown', (e) => {
-  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.(CLICKABLE)) { e.preventDefault(); e.target.click(); }
-});
 
 // ---------------- boot ----------------
 window.addEventListener('focus', debounce(async () => {

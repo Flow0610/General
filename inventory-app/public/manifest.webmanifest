@@ -1,18 +1,12 @@
 {
-  "name": "StockBox — 팀 재고 장부",
+  "name": "StockBox 팀 재고 관리",
   "short_name": "StockBox",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#e9ece8",
-  "theme_color": "#ffffff",
+  "background_color": "#ffffff",
+  "theme_color": "#0f766e",
   "lang": "ko",
   "icons": [
-    {
-      "src": "/icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any"
-    }
-  ],
-  "description": "팀이 함께 쓰는 재고 장부: 입고·출고·이동·조정, 위치별 재고, 구매·판매"
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
 }

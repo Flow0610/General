@@ -1,6 +1,6 @@
 # StockBox — 팀 재고 관리 (웹 + 모바일 앱)
 
-팀이 함께 쓰는 재고 장부입니다. 이메일로 가입/로그인하고, 한 팀에 여러 명이 함께 들어와 입고·출고·이동·조정을 전표처럼 기록합니다.
+박스히어로 스타일의 팀 재고 관리 서비스입니다. 이메일로 가입/로그인하고, 한 팀에 여러 명이 함께 들어와 재고를 관리합니다.
 PC 브라우저에서는 사이드바형 관리 화면, 휴대폰에서는 하단 탭이 있는 앱 화면으로 보이며 **홈 화면에 설치(PWA)** 할 수 있습니다.
 
 ## 실행
@@ -54,7 +54,6 @@ npm start      # http://localhost:3000
 ```
 server.js        API 서버 + 정적 파일 (Node 내장 http, node:sqlite, scrypt 비밀번호 해시)
 public/          웹 앱 (index.html, app.js, styles.css, PWA manifest, service worker)
-public/fonts/    SUIT Variable 글꼴 (SIL Open Font License 1.1, SUIT-OFL.txt 참고)
 seed.js          데모 데이터
 test.js          API 통합 테스트
 ```
