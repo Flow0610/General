@@ -519,7 +519,7 @@ async function productDrawer(id) {
       ${['in', 'out', 'move', 'adjust'].map((t) => `<button class="btn btn-sm" data-go="${t}" style="color:${TYPE[t].color}">${TYPE[t].label}</button>`).join('')}`,
     onMount: (m, close) => {
       $('#d-edit', m).onclick = () => { close(); productModal(S.products.find((x) => x.id === id), () => render()); };
-      const prefill = (type) => { close(); const d = getDraft(type); if (!d.items.some((i) => i.product_id === id)) d.items.push({ product_id: id, qty: type === 'adjust' ? (d.location_id ? p.stock[d.location_id] || 0 : 0) : 1 }); go(`/t/${S.teamId}/${type}`); };
+      const prefill = (type) => { close(); const d = getDraft(type); if (!d.items.some((i) => i.product_id === id)) d.items.push({ product_id: id, qty: type === 'adjust' ? (d.location_id ? p.stock[d.location_id] || 0 : 0) : 0 }); go(`/t/${S.teamId}/${type}`); };
       $$('[data-go]', m).forEach((b) => (b.onclick = () => prefill(b.dataset.go)));
     },
   });
@@ -644,7 +644,7 @@ const looksLikeCode = (v) => /^[\d()]{6,}$/.test(String(v).replace(/\s/g, ''));
 function enterPick(inp, results, hl, moved, pick) {
   const v = inp.value.trim();
   const exact = v && findByCode(v);
-  if (exact) return pick(exact);
+  if (exact) return pick(exact, true);
   if (!moved && looksLikeCode(v)) { toast(`등록되지 않은 바코드: ${v}`, true); inp.select(); return; }
   if (results[hl]) return pick(results[hl]);
   if (v) { toast(`'${v}'에 맞는 제품이 없습니다.`, true); inp.select(); }
@@ -739,7 +739,7 @@ function pageTx(el, type) {
       if (!p) return '';
       const cur = stockAt(p);
       const after = afterOf(p, it.qty);
-      const bad = it.qty !== '' && !qtyOk(it.qty);
+      const bad = it.qty !== '' && !qtyOk(it.qty) && !(type !== 'adjust' && String(it.qty) === '0');
       return `<tr class="item-row" data-idx="${idx}"><td class="col-x"><button class="x-btn" data-rm="${idx}">${icon('x')}</button></td>
         <td class="col-name"><div class="p-name">${esc(p.name)}</div><div class="p-sub">${esc(p.sku)}${p.barcode ? ' · ' + esc(p.barcode) : ''}</div></td>
         <td class="col-stock">${d.location_id ? `${fmtNum(cur)}` : '-'}</td>
@@ -757,21 +757,27 @@ function pageTx(el, type) {
     const total = d.items.reduce((a, i) => a + (Number(i.qty) || 0), 0);
     $('#sum', el).textContent = (delta && total > 0 ? '+' : '') + fmtNum(total);
     const badItem = d.items.find((i) => !qtyOk(i.qty));
+    const zeroCount = type === 'adjust' ? 0 : d.items.filter((i) => i.qty === '' || String(i.qty) === '0').length;
     const belowZero = type === 'adjust' && d.location_id && d.items.find((i) => qtyOk(i.qty) && afterOf(prodById(i.product_id), i.qty) < 0);
     const ok = d.location_id && d.items.length && (type !== 'move' || (d.to_location_id && d.to_location_id !== d.location_id)) && !badItem && !belowZero;
     $('#submit', el).disabled = !ok;
     const why = !d.location_id ? '위치를 선택하세요.' : type === 'move' && !d.to_location_id ? '새 위치를 선택하세요.'
       : type === 'move' && d.to_location_id === d.location_id ? '현재 위치와 새 위치가 같습니다.' : !d.items.length ? '제품을 추가하세요.'
       : belowZero ? `조정 후 수량이 0보다 작아집니다: ${prodById(belowZero.product_id).name}`
-      : badItem ? (badItem.qty === '' ? `${qtyLabel}을 입력하세요.` : delta ? '증감은 0이 아닌 정수로 입력하세요. (예: -2, 3)' : type === 'adjust' ? '실사 수량은 0 이상의 정수로 입력하세요.' : '수량은 1 이상의 정수로 입력하세요.')
+      : badItem ? (badItem.qty === '' || (type !== 'adjust' && String(badItem.qty) === '0') ? `${qtyLabel}을 입력하세요.${zeroCount > 1 ? ` (0개인 품목 ${zeroCount}개)` : ` (${prodById(badItem.product_id)?.name || ''})`}` : delta ? '증감은 0이 아닌 정수로 입력하세요. (예: -2, 3)' : type === 'adjust' ? '실사 수량은 0 이상의 정수로 입력하세요.' : '수량은 1 이상의 정수로 입력하세요.')
       : '';
     $('#why', el).textContent = why;
   };
-  const addProduct = (p, qty) => {
+  // 목록에서 고른 제품은 수량 0으로 넣고 수량 칸으로 이동. 바코드로 찍으면 찍을 때마다 1개씩.
+  const addProduct = (p, qty, scanned = false) => {
     const ex = d.items.find((i) => i.product_id === p.id);
-    if (ex) ex.qty = (Number(ex.qty) || 0) + (qty ?? 1);
-    else d.items.push({ product_id: p.id, qty: qty ?? (type === 'adjust' ? (delta ? '' : stockAt(p)) : 1) });
+    if (ex) { if (scanned && type !== 'adjust') ex.qty = (Number(ex.qty) || 0) + 1; else if (qty !== undefined) ex.qty = qty; }
+    else d.items.push({ product_id: p.id, qty: qty ?? (type === 'adjust' ? (delta ? '' : stockAt(p)) : scanned ? 1 : 0) });
   };
+  const focusQty = (pid) => setTimeout(() => {
+    const i = d.items.findIndex((x) => x.product_id === pid);
+    const q = $(`[data-qty="${i}"]`, el); if (q) { q.focus(); q.select(); }
+  }, 0);
   const bindSearch = () => {
     const inp = $('#psearch', el), drop = $('#pdrop', el);
     let hl = 0, results = [], moved = false;
@@ -783,7 +789,10 @@ function pageTx(el, type) {
         <div class="o-qty">${d.location_id ? '현재고 ' + fmtNum(stockAt(p)) : '총 ' + fmtNum(p.total)}</div></div>`).join('') : '<div class="opt muted">검색 결과가 없습니다.</div>';
       drop.classList.remove('hidden');
     };
-    const pick = (p) => { addProduct(p); drawItems(); setTimeout(() => $('#psearch', el).focus(), 0); };
+    const pick = (p, scanned = false) => {
+      addProduct(p, undefined, scanned); drawItems();
+      if (scanned || type === 'adjust' && !delta) setTimeout(() => $('#psearch', el).focus(), 0); else focusQty(p.id);
+    };
     inp.onclick = show;
     inp.oninput = show;
     inp.onblur = () => setTimeout(() => drop.classList.add('hidden'), 150);
@@ -803,12 +812,15 @@ function pageTx(el, type) {
     const rm = e.target.closest('[data-rm]');
     if (rm) { d.items.splice(+rm.dataset.rm, 1); drawItems(); }
   });
+  $('#items', el).addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && e.target.closest('[data-qty]') && !e.isComposing) { e.preventDefault(); $('#psearch', el)?.focus(); }
+  });
   $('#items', el).addEventListener('input', (e) => {
     const q = e.target.closest('[data-qty]');
     if (!q) return;
     d.items[+q.dataset.qty].qty = q.value;
     const tr = q.closest('tr'); const it = d.items[+q.dataset.qty]; const p = prodById(it.product_id);
-    const bad = q.value !== '' && !qtyOk(q.value);
+    const bad = q.value !== '' && !qtyOk(q.value) && !(type !== 'adjust' && q.value === '0');
     q.classList.toggle('is-bad', bad); q.setAttribute('aria-invalid', bad);
     if (type !== 'move' && d.location_id) {
       const after = afterOf(p, it.qty);
@@ -842,7 +854,7 @@ function pageTx(el, type) {
   $('#scan', el).onclick = () => scanModal((code) => {
     const p = findByCode(code);
     if (!p) return toast(`등록되지 않은 바코드: ${code}`, true);
-    addProduct(p); drawItems(); toast(`${p.name} 추가`);
+    addProduct(p, undefined, true); drawItems(); toast(`${p.name} 추가`);
   });
   $('#import', el).onclick = async () => {
     const f = await pickFile(); if (!f) return;
@@ -1150,7 +1162,7 @@ function pageInventory(el) {
     $$('[data-go]', box).forEach((b) => (b.onclick = () => {
       const t = b.dataset.go, d = getDraft(t);
       if (V.loc) d.location_id = +V.loc;
-      if (!d.items.some((i) => i.product_id === p.id)) d.items.push({ product_id: p.id, qty: t === 'adjust' ? (d.location_id ? p.stock[d.location_id] || 0 : 0) : 1 });
+      if (!d.items.some((i) => i.product_id === p.id)) d.items.push({ product_id: p.id, qty: t === 'adjust' ? (d.location_id ? p.stock[d.location_id] || 0 : 0) : 0 });
       go(`/t/${S.teamId}/${t}`);
     }));
     try {
