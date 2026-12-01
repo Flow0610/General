@@ -649,3 +649,57 @@ svg.caret-sm { width: 14px; height: 14px; }
 }
 .modal .tbl { min-width: 0; }
 .badge.st-partial { background: #eaf0ff; color: var(--in); }
+
+/* ---------- v8.1: 검토 반영 (모양은 v8 그대로, 경고색·명암·상태 표시 보완) ---------- */
+:root { --text-3: #5f6b7a; --move: #a86200; --out: #d92d3a; }
+/* 경고색이 뒤쪽 테마 규칙에 덮이지 않게 */
+.ir-qty.qty-low, .ivd-total.qty-low, .items-table .col-after.qty-low { color: var(--out); }
+.ivd-loc b.c-in { color: var(--in); } .ivd-loc b.c-out { color: var(--out); } .ivd-loc b.c-move { color: var(--move); } .ivd-loc b.c-adjust { color: var(--adjust); }
+.badge.orange { color: #b45309; } .badge.green { color: #0a7a55; } .badge.red { color: #c0262f; } .badge.st-partial { color: #2a5bd7; }
+/* 팀 표시: 번개 대신 팀 이름 첫 글자 */
+.team-letter { display: grid; place-items: center; width: 100%; height: 100%; font-weight: 700; font-size: 15px; }
+.team-letter.sm { width: 22px; height: 22px; border-radius: 6px; background: rgba(45, 212, 191, .18); color: var(--side-accent); font-size: 12px; flex: none; }
+.team-icon .team-letter { color: var(--primary); }
+.cam svg { width: 22px; height: 22px; color: var(--text-3); }
+/* 버튼으로 바꾼 사이드바 요소 */
+button.team-switch { width: 100%; border: 0; border-bottom: 1px solid rgba(255,255,255,.06); background: none; text-align: left; font: inherit; font-weight: 600; color: #fff; }
+button.nav-item { width: 100%; border: 0; background: none; font: inherit; text-align: left; }
+:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.sidebar :focus-visible { outline-color: var(--side-accent); outline-offset: -2px; }
+.hist-item:focus-visible, .inv-row:focus-visible, tr.clickable:focus-visible { outline-offset: -2px; }
+/* 막힌 이유, 칸 옆 오류, 읽기 전용 안내, 빈 화면 버튼 */
+.why { align-self: center; color: var(--text-2); font-size: 13px; margin-left: 4px; }
+.field-err { color: var(--out); font-size: 13px; font-weight: 600; min-height: 18px; margin-top: 8px; }
+.input.is-bad { border-color: var(--out); box-shadow: 0 0 0 3px rgba(217, 45, 58, .14); }
+.ro-note { margin: 0 0 20px; padding: 10px 14px; background: var(--bg-2); border: 1px solid var(--line); border-radius: 8px; color: var(--text-2); }
+.empty-actions { display: flex; gap: 8px; justify-content: center; margin-top: 14px; flex-wrap: wrap; }
+.card h2.h3 { margin: 0 0 14px; font-size: 15px; }
+h2.sec-title { margin: 28px 0 10px; font-size: 16px; }
+.show-m { display: none; }
+@media (max-width: 900px) {
+  .hide-m { display: none !important; }
+  .show-m { display: inline-flex; }
+  .page-head h1.dup-m { display: none; }
+  .page-head .spacer { display: none; }
+  /* 휴대폰 전표: 수량 아래에 변경 후 수량을 바로 보여 줌 */
+  .items-table tr.item-row { grid-template-areas: "name x" "stock qty" "stock after"; }
+  .items-table tr.item-row td.col-after { display: block; grid-area: after; text-align: right; font-size: 13px; padding-top: 0; }
+  .items-table tr.item-row td.col-after:not(:empty)::before { content: '변경 후 '; color: var(--text-3); font-weight: 400; }
+  .items-table tr.item-row td.col-after:empty { display: none; }
+  .items-table tr.item-row:has(.col-after.qty-low) { box-shadow: inset 0 0 0 1px rgba(217, 45, 58, .35); border-radius: 8px; }
+  .order-form .items-table tr.item-row td.col-after { display: none; }
+  .x-btn, .date-btn { min-width: 40px; min-height: 40px; display: inline-grid; place-items: center; }
+  .tx-actions { flex-wrap: wrap; }
+  .tx-actions .why { flex: 1 1 100%; text-align: center; margin: 0; }
+}
+@media (max-width: 900px) {
+  /* 휴대폰 발주서·판매서: 수량과 단가를 나란히, 금액은 아래 줄 */
+  .order-form .items-table tr.item-row { grid-template-columns: 1fr 1fr auto; grid-template-areas: "name name x" "qty price price" "amt amt amt"; }
+  .order-form .items-table tr.item-row td:nth-child(3), .order-form .items-table tr.item-row td:nth-child(4) { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-3); width: auto; }
+  .order-form .items-table tr.item-row td:nth-child(3) { grid-area: qty; }
+  .order-form .items-table tr.item-row td:nth-child(4) { grid-area: price; }
+  .order-form .items-table tr.item-row td:nth-child(3)::before { content: '수량'; flex: none; }
+  .order-form .items-table tr.item-row td:nth-child(4)::before { content: '단가'; flex: none; }
+  .order-form .items-table tr.item-row .qty-input { width: 100%; min-width: 0; }
+  .order-form .items-table tr.item-row td.col-amt { display: block; grid-area: amt; text-align: right; font-weight: 600; }
+}
