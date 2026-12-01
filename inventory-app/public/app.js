@@ -728,7 +728,7 @@ function pageTx(el, type) {
     let hl = 0, results = [];
     const show = () => {
       const qy = inp.value.trim().toLowerCase();
-      results = S.products.filter((p) => !qy || [p.name, p.sku, p.barcode].some((v) => String(v || '').toLowerCase().includes(qy))).slice(0, 40);
+      results = S.products.filter((p) => matchProduct(p, qy)).slice(0, 40);
       hl = 0;
       drop.innerHTML = results.length ? results.map((p, i) => `<div class="opt ${i === hl ? 'hl' : ''}" data-pid="${p.id}"><div class="o-main"><div>${esc(p.name)}</div><div class="o-sub">${esc(p.sku)} ${esc(p.barcode)}</div></div>
         <div class="o-qty">${d.location_id ? '현재고 ' + fmtNum(stockAt(p)) : '총 ' + fmtNum(p.total)}</div></div>`).join('') : '<div class="opt muted">검색 결과가 없습니다.</div>';
@@ -843,7 +843,7 @@ function batchSelectModal(onPick) {
       <span class="muted" id="b-cnt" style="margin-left:auto"></span></div><div class="pick-list" id="b-list"></div>`,
     foot: '<button class="btn" data-close>취소</button><button class="btn btn-primary" id="b-ok">추가</button>',
     onMount: (m, close) => {
-      const filtered = () => S.products.filter((p) => !qy || [p.name, p.sku, p.barcode, p.brand, p.category].some((v) => String(v || '').toLowerCase().includes(qy)));
+      const filtered = () => S.products.filter((p) => matchProduct(p, qy));
       const draw = () => {
         const list = filtered();
         $('#b-list', m).innerHTML = list.map((p) => `<label class="pick-row"><input type="checkbox" class="check" data-id="${p.id}" ${sel.has(p.id) ? 'checked' : ''}>
@@ -1013,8 +1013,17 @@ function attrList() {
 const attrVal = (p, a) => (a.builtin ? p[a.key] : p.attrs?.[a.id]) || '';
 const productSub = (p) => { const d = teamSet().display || 'all'; if (d === 'none') return '';
   return [...(d === 'all' || d === 'price' ? [won(p.cost), won(p.price)] : []), ...(d === 'all' || d === 'attrs' ? attrList().map((a) => attrVal(p, a)).filter(Boolean) : [])].join(' / '); };
-const matchProduct = (p, qy) => !qy || [p.name, p.sku, p.barcode, p.brand, p.category, p.memo, ...Object.values(p.attrs || {})]
-  .some((v) => String(v || '').toLowerCase().includes(qy));
+// 검색어를 띄어쓰기로 나눠 각 단어가 어느 칸에든 있으면 찾는다 (순서 무관, 띄어쓰기·괄호 무시)
+const squash = (t) => t.replace(/[\s()[\]{}\-_/·.,]+/g, '');
+function matchText(fields, qy) {
+  const words = String(qy || '').toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return true;
+  const hay = fields.map((v) => String(v ?? '')).join(' ').toLowerCase();
+  const flat = squash(hay);
+  return words.every((w) => hay.includes(w) || flat.includes(squash(w)));
+}
+const productFields = (p) => [p.name, p.sku, p.barcode, p.brand, p.category, p.memo, ...Object.values(p.attrs || {})];
+const matchProduct = (p, qy) => matchText(productFields(p), qy);
 async function refreshAttributes() { S.attributes = await tapi('GET', '/attributes'); }
 
 // ---------------- 제품 목록 (inventory, 2단 화면) ----------------
@@ -1407,7 +1416,7 @@ function pageLocations(el) {
       <div class="spacer"></div><button class="text-btn" id="l-export">${icon('export')} 엑셀 내보내기</button></div>
     <div class="table-wrap"><table class="tbl" style="min-width:520px"><thead><tr><th>이름</th><th>메모</th><th class="num">보유 품목</th><th class="num">재고 수량</th><th style="width:140px"></th></tr></thead><tbody id="l-body"></tbody></table></div>`;
   const draw = () => {
-    $('#l-body', el).innerHTML = S.locations.filter((l) => !qy || (l.name + l.memo).toLowerCase().includes(qy)).map((l) => `<tr><td class="name-cell">${esc(l.name)}</td><td>${esc(l.memo)}</td>
+    $('#l-body', el).innerHTML = S.locations.filter((l) => matchText([l.name, l.memo], qy)).map((l) => `<tr><td class="name-cell">${esc(l.name)}</td><td>${esc(l.memo)}</td>
       <td class="num">${fmtNum(l.product_count)}</td><td class="num qty-strong">${fmtNum(l.total_qty)}</td>
       <td style="text-align:right">${can('manager') ? `<button class="btn btn-sm" data-edit="${l.id}">수정</button> <button class="btn btn-sm btn-danger" data-del="${l.id}">삭제</button>` : ''}</td></tr>`).join('')
       || '<tr><td colspan="5"><div class="empty">검색 결과가 없습니다.</div></td></tr>';
@@ -1469,7 +1478,7 @@ function pagePartners(el) {
       <div class="spacer"></div><button class="text-btn" id="pt-export">${icon('export')} 엑셀 내보내기</button></div>
     <div class="table-wrap"><table class="tbl"><thead><tr><th>종류</th><th>이름</th><th>담당자</th><th>전화번호</th><th>이메일</th><th>주소</th><th>메모</th><th style="width:60px"></th></tr></thead><tbody id="pt-body"></tbody></table></div>`;
   const draw = () => {
-    const list = S.partners.filter((p) => !qy || [p.name, p.contact, p.phone, p.email, p.address, p.memo].some((v) => String(v || '').toLowerCase().includes(qy)));
+    const list = S.partners.filter((p) => matchText([p.name, p.contact, p.phone, p.email, p.address, p.memo], qy));
     $('#pt-body', el).innerHTML = list.map((p) => `<tr class="clickable" data-id="${p.id}"><td><span class="badge ${p.kind === 'customer' ? 'red' : p.kind === 'supplier' ? '' : 'gray'}">${KIND[p.kind]}</span></td>
       <td class="name-cell">${esc(p.name)}</td><td>${esc(p.contact)}</td><td>${esc(p.phone)}</td><td>${esc(p.email)}</td><td>${esc(p.address)}</td><td>${esc(p.memo)}</td>
       <td><button class="btn btn-sm btn-ghost btn-danger" data-del="${p.id}">${icon('trash')}</button></td></tr>`).join('')
@@ -1903,7 +1912,7 @@ async function pageSummary(el) {
   try { rows = await tapi('GET', `/reports/summary?from=${from.toISOString()}&to=${to.toISOString()}${F.loc ? '&location=' + F.loc : ''}`); } catch (e) { return errToast(e); }
   const draw = () => {
     const qy = F.q.trim().toLowerCase();
-    const list = rows.filter((r) => !qy || (r.name + r.sku).toLowerCase().includes(qy));
+    const list = rows.filter((r) => matchProduct({ ...(S.products.find((p) => p.id === r.id) || {}), ...r }, qy));
     const sum = (k) => list.reduce((a, r) => a + r[k], 0);
     const sign = (n) => (n > 0 ? '+' : '') + fmtNum(n);
     $('#sm-body', el).innerHTML = list.map((r) => `<tr><td class="name-cell">${esc(r.name)}</td><td>${esc(r.sku)}</td><td class="num">${fmtNum(r.start)}</td>
@@ -2104,7 +2113,7 @@ function pageLabels(el) {
     $('#lb-pages', el).textContent = total ? `· ${o.mode === 'thermal' ? `${total}장` : `용지 ${r.count}장`} (첫 장 표시)` : '';
   };
   const drawList = () => {
-    $('#lb-list', el).innerHTML = S.products.filter((p) => !qy || [p.name, p.sku, p.barcode].some((v) => String(v || '').toLowerCase().includes(qy))).map((p) => `
+    $('#lb-list', el).innerHTML = S.products.filter((p) => matchProduct(p, qy)).map((p) => `
       <div class="pick-row"><input type="checkbox" class="check" data-id="${p.id}" ${S.labelSel.has(p.id) ? 'checked' : ''}><div class="grow">${esc(p.name)}<div class="muted" style="font-size:12px">${esc(p.barcode || p.sku)}</div></div>
       <input class="input" type="number" min="1" style="width:70px;height:30px" data-n="${p.id}" value="${S.labelSel.get(p.id) || 1}"></div>`).join('');
     preview();
@@ -2206,7 +2215,7 @@ async function pagePast(el) {
   let rows;
   try { rows = await tapi('GET', `/reports/past?date=${new Date(F.date + 'T23:59:59.999').toISOString()}`); } catch (e) { return errToast(e); }
   const tot = (r) => (F.loc ? r.stock[F.loc] || 0 : Object.values(r.stock).reduce((a, b) => a + b, 0));
-  const filtered = () => { const qy = F.q.trim().toLowerCase(); return rows.filter((r) => (!qy || (r.name + r.sku + r.barcode).toLowerCase().includes(qy)) && (!F.inStock || tot(r) > 0)); };
+  const filtered = () => { const qy = F.q.trim().toLowerCase(); return rows.filter((r) => matchProduct({ ...(S.products.find((p) => p.id === r.id) || {}), ...r }, qy) && (!F.inStock || tot(r) > 0)); };
   const draw = () => {
     const list = filtered();
     $('#ps-sum', el).textContent = `${fmtNum(list.length)}개 품목 · 총 ${fmtNum(list.reduce((a, r) => a + tot(r), 0))}개`;

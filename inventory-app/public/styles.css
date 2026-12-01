@@ -703,3 +703,5 @@ h2.sec-title { margin: 28px 0 10px; font-size: 16px; }
   .order-form .items-table tr.item-row .qty-input { width: 100%; min-width: 0; }
   .order-form .items-table tr.item-row td.col-amt { display: block; grid-area: amt; text-align: right; font-weight: 600; }
 }
+/* 빈 화면 안 버튼 아이콘은 버튼 크기로 */
+.empty .btn svg, .empty-actions svg { width: 16px; height: 16px; margin: 0; color: currentColor; }
