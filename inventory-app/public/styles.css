@@ -1540,3 +1540,76 @@ select.input.o-period { width: 140px; flex: none; }
 /* 라벨 미리보기: 키보드로 고른 칸 표시 */
 .lb-page .label[data-cell]:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 .lb-list { border: 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); border-radius: 0; }
+
+/* ---------- v8.24 ---------- */
+/* PC: 줄 선택 체크박스 18px(마우스로도 편하게), 접기 버튼은 누르는 칸만 넓게 */
+.tbl input[type=checkbox], .check { width: 18px; height: 18px; }
+.collapse-btn { width: 24px; height: 40px; }
+.avatar.avatar-30 { width: 30px; height: 30px; font-size: var(--fs-xs); cursor: default; }
+/* 남은 인라인 스타일을 옮긴 도우미 (글자 크기는 타입 토큰, 인라인처럼 우선) */
+.m-0 { margin: 0 !important; }
+.c-text { color: var(--text) !important; }
+.c-text-3 { color: var(--text-3) !important; }
+.cur-pointer { cursor: pointer !important; }
+.ellipsis { text-overflow: ellipsis !important; }
+.flex { display: flex !important; }
+.fs-lg { font-size: var(--fs-lg) !important; }
+.fs-md { font-size: var(--fs-md) !important; }
+.fw-5 { font-weight: 500 !important; }
+.gap-10 { gap: 10px !important; }
+.gap-12 { gap: 12px !important; }
+.gap-16 { gap: 16px !important; }
+.gap-8 { gap: 8px !important; }
+.h-110 { height: 110px !important; }
+.h-32 { height: 32px !important; }
+.items-c { align-items: center !important; }
+.lh-16 { line-height: 1.6 !important; }
+.lh-17 { line-height: 1.7 !important; }
+.maxw-260 { max-width: 260px !important; }
+.maxw-900 { max-width: 900px !important; }
+.maxw-full { max-width: 100% !important; }
+.mb-0 { margin-bottom: 0px !important; }
+.mb-10 { margin-bottom: 10px !important; }
+.mb-12 { margin-bottom: 12px !important; }
+.mb-14 { margin-bottom: 14px !important; }
+.mb-20 { margin-bottom: 20px !important; }
+.mb-24 { margin-bottom: 24px !important; }
+.mb-8 { margin-bottom: 8px !important; }
+.minw-420 { min-width: 420px !important; }
+.minw-520 { min-width: 520px !important; }
+.minw-560 { min-width: 560px !important; }
+.minw-640 { min-width: 640px !important; }
+.ml-6 { margin-left: 6px !important; }
+.ml-8 { margin-left: 8px !important; }
+.ml-auto { margin-left: auto !important; }
+.mt-0 { margin-top: 0px !important; }
+.mt-10 { margin-top: 10px !important; }
+.mt-20 { margin-top: 20px !important; }
+.mt-28 { margin-top: 28px !important; }
+.mt-4 { margin-top: 4px !important; }
+.mt-8 { margin-top: 8px !important; }
+.mt-n4 { margin-top: -4px !important; }
+.mt-n8 { margin-top: -8px !important; }
+.mx-0 { margin-left: 0px !important; margin-right: 0px !important; }
+.mx-auto { margin-left: auto !important; margin-right: auto !important; }
+.nowrap { white-space: nowrap !important; }
+.of-hidden { overflow: hidden !important; }
+.p-14 { padding: 14px !important; }
+.pb-12 { padding-bottom: 12px !important; }
+.pb-28 { padding-bottom: 28px !important; }
+.pt-12 { padding-top: 12px !important; }
+.pt-28 { padding-top: 28px !important; }
+.pt-9 { padding-top: 9px !important; }
+.px-0 { padding-left: 0px !important; padding-right: 0px !important; }
+.px-12 { padding-left: 12px !important; padding-right: 12px !important; }
+.ta-c { text-align: center !important; }
+.w-100 { width: 100px !important; }
+.w-110 { width: 110px !important; }
+.w-120 { width: 120px !important; }
+.w-200 { width: 200px !important; }
+.w-36 { width: 36px !important; }
+.w-40 { width: 40px !important; }
+.w-440 { width: 440px !important; }
+.w-48 { width: 48px !important; }
+.w-80 { width: 80px !important; }
+.ws-normal { white-space: normal !important; }
