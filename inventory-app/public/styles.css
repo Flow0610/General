@@ -456,29 +456,14 @@ table.tbl { width: 100%; border-collapse: separate; border-spacing: 0; min-width
   .pf-actions .btn { flex: 1; }
 }
 
-/* ================= v3 테마: 어두운 사이드바 + 청록 포인트 + 카드형 레이아웃 ================= */
+/* ================= v3 테마: 카드형 레이아웃 (어두운 사이드바 규칙은 v8.22에서 지움) ================= */
 body { background: var(--page); }
 .btn { border-radius: 8px; }
 .input, select.input, textarea.input { border-radius: 8px; }
 .input:focus { box-shadow: 0 0 0 3px rgba(11, 99, 243, .16); }
 
-/* 사이드바 */
-.sidebar { background: var(--side-bg); border-right: 0; color: var(--side-text); }
-.team-switch { color: var(--on-fill); border-bottom: 1px solid rgba(255,255,255,.06); margin-bottom: 8px; }
-.team-switch .updown { color: var(--side-mute); }
-.nav-item { color: var(--side-text); border-radius: 8px; }
-.nav-item svg { color: var(--side-mute); }
-.nav-item:hover { background: rgba(255,255,255,.06); }
-.nav-item.active { background: rgba(45, 212, 191, .14); color: var(--on-fill); font-weight: 600; }
-.nav-item.active svg { color: var(--side-accent); }
-.nav-group.open > .nav-item, .nav-group.open > .nav-item svg:first-child { color: var(--on-fill); }
-.nav-sub .nav-item { color: var(--side-text-2); }
-.nav-sub .nav-item.active { color: var(--on-fill); }
-.sidebar-foot { border-top: 1px solid rgba(255,255,255,.08); }
-.sidebar-foot .who b { color: var(--side-strong); }
-.sidebar-foot .muted { color: var(--side-text-2); }
-.sidebar-foot .avatar.letter { background: rgba(45,212,191,.18); color: var(--side-accent); }
-.nav::-webkit-scrollbar { width: 6px; } .nav::-webkit-scrollbar-thumb { background: rgba(255,255,255,.12); border-radius: 3px; }
+/* 사이드바 스크롤 막대 (밝은 바탕) */
+.nav::-webkit-scrollbar { width: 6px; } .nav::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 3px; }
 
 /* 메인: 카드형 */
 .main { background: var(--page); }
@@ -503,8 +488,6 @@ body { background: var(--page); }
 .brand-logo { background: var(--primary); }
 .items-table th { border-top: 0; background: var(--hover); }
 .memo-box { border-radius: 10px; }
-.mobile-top { background: var(--side-bg); color: var(--on-fill); border-bottom: 0; }
-.mobile-top .btn-ghost { color: var(--on-fill); }
 .bottom-nav a.active { color: var(--primary); }
 
 /* 분할 버튼 / 메뉴 */
@@ -1504,3 +1487,37 @@ select.input.o-period { width: 140px; flex: none; }
   .date-nav { width: 100%; max-width: 100%; }
   .date-nav .input { flex: 1 1 0; min-width: 0; width: auto; }
 }
+
+/* ---------- v8.22 기술 점검 반영 ---------- */
+/* 알림: 성공/오류 영역, 오류는 닫기 버튼 */
+.toasts-ok, .toasts-err { display: grid; gap: 8px; }
+.toasts-ok:empty, .toasts-err:empty { display: none; }
+.toast.err { display: flex; align-items: center; gap: 10px; padding-right: 8px; }
+.toast-x { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 6px; background: transparent; color: var(--on-fill); cursor: pointer; }
+.toast-x:hover { background: rgba(255, 255, 255, .16); }
+.toast-x svg { width: 16px; height: 16px; }
+/* 제품 상세 사진 */
+.pd-photo { display: block; width: 96px; height: 96px; border-radius: 10px; object-fit: cover; }
+/* 대비: 고른 줄(연파랑 바탕) 위 입출고 글자는 진한 색 (4.5:1 이상) */
+.hist-item.active .c-in, .inv-row.active .c-in, .tbl tr.selected .c-in { color: var(--in-strong); }
+.hist-item.active .c-out, .inv-row.active .c-out, .tbl tr.selected .c-out { color: var(--out-strong); }
+.hist-item.active .c-move, .inv-row.active .c-move, .tbl tr.selected .c-move { color: var(--move-strong); }
+/* 휴대폰: 체크박스·라디오는 이름표 줄 전체를 44px로 */
+@media (max-width: 900px) {
+  .check-label { min-height: 44px; }
+  .check-label input[type=checkbox], .check-label input[type=radio] { width: 24px; height: 24px; flex: none; }
+  .tbl th.chk input, .tbl td.chk input { width: 24px; height: 24px; }
+}
+/* 움직임 줄이기: 미끄러짐·이동은 없애고, 상태 변화는 짧은 페이드로 남김 */
+@media (prefers-reduced-motion: reduce) {
+  .sidebar, .collapse-btn, .nav-item .caret, .switch span::before { transition: none; }
+  .drawer { animation: fade .15s; }
+  .bulk-bar { transition: opacity .15s; }
+}
+/* 자주 쓰던 인라인 스타일을 옮긴 도우미 (인라인처럼 우선) */
+.w-60 { width: 60px !important; } .w-130 { width: 130px !important; } .w-140 { width: 140px !important; } .w-150 { width: 150px !important; }
+.w-160 { width: 160px !important; } .w-170 { width: 170px !important; } .w-260 { width: 260px !important; }
+.w-320 { width: 320px !important; max-width: 100% !important; } .w-360 { width: 360px !important; max-width: 100% !important; }
+.f1 { flex: 1 !important; } .f1-0 { flex: 1 !important; min-width: 0 !important; } .min0 { min-width: 0 !important; }
+.mt-12 { margin-top: 12px !important; } .mb-16 { margin-bottom: 16px !important; } .p-12-16 { padding: 12px 16px !important; }
+.flip-x { transform: scaleX(-1); } .row-8 { display: flex !important; gap: 8px !important; } .cur-default { cursor: default !important; }

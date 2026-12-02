@@ -73,9 +73,12 @@ function addColumn(table, col, def) {
 addColumn('products', 'attrs', "TEXT DEFAULT '{}'");
 // 제품 사진은 목록 응답에 넣지 않고 /img/<해시>로 따로 받음. 사진이 바뀌면 트리거가 해시를 비우고, 다음 목록 조회 때 다시 계산.
 addColumn('products', 'image_hash', 'TEXT');
+addColumn('products', 'thumb', "TEXT DEFAULT ''"); // 목록용 작은 사진(112px, 브라우저가 만들어 올림)
 db.exec(`CREATE INDEX IF NOT EXISTS products_image_hash ON products(image_hash);
 CREATE TRIGGER IF NOT EXISTS products_image_changed AFTER UPDATE OF image ON products
   WHEN NEW.image IS NOT OLD.image BEGIN UPDATE products SET image_hash = NULL WHERE id = NEW.id; END;`);
+db.exec(`CREATE TRIGGER IF NOT EXISTS products_thumb_reset AFTER UPDATE OF image ON products
+  WHEN NEW.image IS NOT OLD.image BEGIN UPDATE products SET thumb = '' WHERE id = NEW.id; END;`);
 addColumn('partners', 'address', "TEXT DEFAULT ''");
 addColumn('teams', 'memo', "TEXT DEFAULT ''");
 addColumn('teams', 'company', "TEXT DEFAULT '{}'");
@@ -461,9 +464,13 @@ function resolveImage(v, teamId, fallback) {
 }
 let PRODUCT_COLS = null; // 사진 본문을 뺀 열 목록
 function listProducts(teamId, locationId) {
-  PRODUCT_COLS ||= all('PRAGMA table_info(products)').map((c) => c.name).filter((c) => c !== 'image').join(', ');
-  const products = all(`SELECT ${PRODUCT_COLS}, image != '' AS has_image FROM products WHERE team_id = ? ORDER BY name COLLATE NOCASE`, teamId);
-  for (const p of products) { p.image = p.has_image ? imageRef(p.id, p.image_hash) : ''; delete p.has_image; delete p.image_hash; }
+  PRODUCT_COLS ||= all('PRAGMA table_info(products)').map((c) => c.name).filter((c) => c !== 'image' && c !== 'thumb').join(', ');
+  const products = all(`SELECT ${PRODUCT_COLS}, image != '' AS has_image, thumb != '' AS has_thumb FROM products WHERE team_id = ? ORDER BY name COLLATE NOCASE`, teamId);
+  for (const p of products) {
+    p.image = p.has_image ? imageRef(p.id, p.image_hash) : '';
+    p.thumb = p.image && p.has_thumb ? p.image + '/t' : '';
+    delete p.has_image; delete p.has_thumb; delete p.image_hash;
+  }
   const stocks = all(`SELECT s.product_id, s.location_id, s.qty FROM stock s JOIN products p ON p.id = s.product_id
                       WHERE p.team_id = ?`, teamId);
   const map = new Map();
@@ -938,6 +945,16 @@ T('POST', '/products/import', (ctx) => {
     }
   });
   return { created, updated };
+});
+// 목록용 작은 사진 저장 (브라우저가 원본에서 만든 112px JPEG)
+T('PUT', '/products/:id/thumb', (ctx) => {
+  const p = one('SELECT id, image, image_hash FROM products WHERE id = ? AND team_id = ?', int(ctx.params.id), ctx.teamId);
+  if (!p) fail(404, '제품을 찾을 수 없습니다.');
+  if (!p.image) fail(400, '사진이 없는 제품입니다.');
+  const t = String(ctx.body.thumb || '');
+  if (!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(t) || t.length > 40000) fail(400, '작은 사진 형식이 올바르지 않습니다.');
+  run('UPDATE products SET thumb = ? WHERE id = ?', t, p.id);
+  return { thumb: imageRef(p.id, p.image_hash) + '/t' };
 });
 T('PUT', '/products/:id', (ctx) => {
   const ex = one('SELECT * FROM products WHERE id = ? AND team_id = ?', int(ctx.params.id), ctx.teamId);
@@ -1642,12 +1659,14 @@ function serveStatic(req, res, pathname) {
   fs.createReadStream(file).pipe(res);
 }
 // 제품 사진: 주소가 내용 해시라서 바뀌지 않음 → 1년 캐시. 해시(128비트)를 모르면 찾을 수 없음.
-function serveImage(req, res, hash) {
-  const row = one('SELECT image FROM products WHERE image_hash = ? AND image != \'\' LIMIT 1', hash);
-  const m = /^data:(image\/(?:png|jpe?g|webp|gif));base64,(.+)$/.exec(row?.image || '');
+function serveImage(req, res, hash, small = false) {
+  const row = one('SELECT image, thumb FROM products WHERE image_hash = ? AND image != \'\' LIMIT 1', hash);
+  const m = /^data:(image\/(?:png|jpe?g|webp|gif));base64,(.+)$/.exec((small && row?.thumb) || row?.image || '');
   if (!m) { res.writeHead(404, { 'Cache-Control': 'no-store' }); return res.end(); }
   const body = Buffer.from(m[2], 'base64');
-  res.writeHead(200, { 'Content-Type': m[1], 'Content-Length': body.length, 'Cache-Control': 'public, max-age=31536000, immutable', ETag: `"${hash}"` });
+  // 작은 사진이 아직 없으면 원본을 주되 오래 저장하지 않게 (나중에 작은 사진으로 바뀜)
+  const cache = small && !row.thumb ? 'no-cache' : 'public, max-age=31536000, immutable';
+  res.writeHead(200, { 'Content-Type': m[1], 'Content-Length': body.length, 'Cache-Control': cache, ETag: `"${hash}${small ? '-t' + (row.thumb ? '' : '0') : ''}"` });
   res.end(body);
 }
 
@@ -1665,8 +1684,8 @@ function readBody(req) {
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
-  const im = /^\/img\/([0-9a-f]{32})$/.exec(url.pathname);
-  if (im) return serveImage(req, res, im[1]);
+  const im = /^\/img\/([0-9a-f]{32})(\/t)?$/.exec(url.pathname);
+  if (im) return serveImage(req, res, im[1], !!im[2]);
   if (!url.pathname.startsWith('/api/')) return serveStatic(req, res, url.pathname);
   const send = (status, data) => {
     const json = Buffer.from(JSON.stringify(data));
