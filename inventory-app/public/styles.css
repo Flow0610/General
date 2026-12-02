@@ -22,7 +22,7 @@
   --on-fill: #ffffff; --toast-bg: #1f2329;
   /* 라벨 인쇄: 화면 색과 상관없이 흰 종이에 검은 잉크 */
   --print-ink: #000000; --print-paper: #ffffff;
-  /* 사이드바 (어두운 남색) */
+  /* 어두운 남색: 지금은 로그인 배경·제품 선택 작업 바에만 씀 (사이드바는 밝은 색, v8.14) */
   --side-bg: #0f172a; --side-text: #cbd5e1; --side-text-2: #94a3b8; --side-strong: #f1f5f9; --side-mute: #64748b;
   --side-accent: #60a5fa; --side-grad-end: #0a3a8c;
   /* 글자 크기 */
@@ -1451,4 +1451,56 @@ select.input.o-period { width: 140px; flex: none; }
 @media (max-width: 900px) {
   .cv-toolbar .seg-toggle { width: 100%; }
   .cv-toolbar .seg-toggle button { padding: 0 6px; }
+}
+
+/* ---------- v8.21 비평 반영 ---------- */
+/* 휴대폰 카드 목록: 긴 제품명이 칸을 밀어내 화면 밖으로 넘치던 문제 */
+@media (max-width: 900px) {
+  .m-cards { grid-template-columns: minmax(0, 1fr); }
+  .m-card { min-width: 0; }
+  .cv-card .mc-top > b:first-child { white-space: normal; overflow-wrap: anywhere; }
+}
+/* 색 의미: 입력 중(포커스)은 항상 파랑, 빨강은 오류에만 */
+.input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(11, 99, 243, .16); }
+.tx-page .input:focus { border-color: var(--primary); }
+.input.is-bad, .input.is-bad:focus { border-color: var(--out); box-shadow: 0 0 0 3px rgba(217, 45, 58, .14); }
+.items-summary b, .ot-row.ot-total b { color: var(--text); }
+/* 상태 배지: 입고·출고·이동 색 대신 중립색 + 모양(빈 원·반 원·채운 원·줄) */
+.badge.st { gap: 6px; background: var(--bg-2); color: var(--text); box-shadow: inset 0 0 0 1px var(--line); text-decoration: none; }
+.badge.st::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; box-sizing: border-box; border: 1.5px solid var(--text-2); }
+.badge.st.st-draft { background: var(--surface); color: var(--text-2); }
+.badge.st.st-draft::before { border-style: dashed; border-color: var(--text-3); }
+.badge.st.st-partial::before { background: linear-gradient(90deg, var(--text-2) 50%, transparent 50%); }
+.badge.st.st-done { background: var(--ok-soft); color: var(--ok); box-shadow: none; }
+.badge.st.st-done::before { background: var(--ok); border-color: var(--ok); }
+.badge.st.st-canceled { background: var(--line-2); color: var(--text-3); box-shadow: none; }
+.badge.st.st-canceled::before { width: 8px; height: 2px; border: 0; border-radius: 1px; background: var(--text-3); }
+/* 진행 막대: 브랜드 파랑 대신 중립 잉크, 다 끝나면 초록 */
+.o-prog i b, .order-sum .progress i, .cv-prog .progress i { background: var(--text-2); }
+.o-prog.full i b, .progress.full i { background: var(--ok); }
+.c-done-txt { font-size: var(--fs-sm); color: var(--text-2); white-space: nowrap; }
+.cv-left { margin: 4px 0 0; }
+/* 주문 목록 번호 = 링크 */
+.orders-tbl a.o-no { color: var(--text); font-weight: 700; text-decoration: none; }
+.orders-tbl a.o-no:hover { color: var(--primary); text-decoration: underline; text-underline-offset: 3px; }
+/* 작성 화면: 오류는 표 바로 아래, 확정 안내 */
+.of-err { margin: 8px 0 0; }
+.of-err:empty { display: none; }
+.of-note { margin: 16px 0 0; padding: 10px 12px; border-radius: 8px; background: var(--bg-2); color: var(--text-2); font-size: var(--fs-sm); line-height: 1.55; }
+/* PC 제품 목록: 휴대폰용 '재고 있는 것만' 칩이 새어 나오던 문제 */
+.toolbar .pk-chip.show-m { display: none; }
+/* 재고 조사: 휴대폰은 스캔·완료 버튼을 아래에 고정 */
+.cv-mbar { display: none; }
+@media (max-width: 900px) {
+  .toolbar .pk-chip.show-m { display: inline-flex; }
+  .cv-mbar { display: flex; gap: 8px; position: sticky; bottom: calc(57px + env(safe-area-inset-bottom)); z-index: var(--z-bar); margin: 12px -16px 0; padding: 10px 16px; background: var(--surface); border-top: 1px solid var(--line); }
+  .cv-mbar .btn { flex: 1; min-height: 48px; }
+  .of-note { margin: 0 16px 12px; }
+  /* 손가락 터치 44px */
+  .o-toolbar #o-refresh, .cv-toolbar #cv-refresh, .of-add, .of-opts > summary, .o-pager .btn { min-height: 44px; }
+}
+@media (max-width: 900px) {
+  /* 재고 분석 날짜 범위: 360~390px 화면에서 오른쪽으로 넘치던 문제 */
+  .date-nav { width: 100%; max-width: 100%; }
+  .date-nav .input { flex: 1 1 0; min-width: 0; width: auto; }
 }
