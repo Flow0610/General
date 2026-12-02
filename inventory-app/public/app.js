@@ -1449,7 +1449,7 @@ function stockState(p, q) {
 const stockChip = (st) => (st.label ? `<span class="st-chip st-${st.k}">${st.k === 'zero' ? '' : icon('alert')}${st.label}</span>` : '');
 // 사진이 없으면 제품명 첫 글자로 자리 표시
 function thumbHTML(p, lg = false) {
-  if (p.image) return `<img class="thumb ${lg ? 'lg' : ''}" src="${esc(p.image)}" alt="">`;
+  if (p.image) return `<img class="thumb ${lg ? 'lg' : ''}" src="${esc(p.image)}" alt="" loading="lazy" decoding="async" width="${lg ? 56 : 36}" height="${lg ? 56 : 36}">`;
   return `<span class="thumb ph ${lg ? 'lg' : ''}" aria-hidden="true">${icon('box')}</span>`;
 }
 async function refreshAttributes() { S.attributes = await tapi('GET', '/attributes'); }
@@ -1735,24 +1735,31 @@ function pageProducts(el) {
     ], { up: true });
   };
 }
-function downloadPhotos(list) {
-  const withImg = list.filter((p) => p.image && p.image.startsWith('data:'));
+// 사진 주소(/img/…)를 실제 데이터로 (내보내기 파일 안에 넣기 위해)
+async function imageDataURL(src) {
+  if (!src || src.startsWith('data:')) return src || '';
+  const blob = await (await fetch(src)).blob();
+  return new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(blob); });
+}
+async function downloadPhotos(list) {
+  const withImg = list.filter((p) => p.image);
   if (!withImg.length) return toast('선택한 제품에 사진이 없습니다.', true);
   const safe = (s) => String(s).replace(/[\\/:*?"<>|]/g, '_').slice(0, 80);
   const used = new Set();
-  const files = withImg.map((p) => {
-    const [head, b64] = p.image.split(',');
+  const files = await Promise.all(withImg.map(async (p) => {
+    const [head, b64] = (await imageDataURL(p.image)).split(',');
     const ext = /png/.test(head) ? 'png' : 'jpg';
     let name = `${safe(p.name)}_${safe(p.sku)}.${ext}`; while (used.has(name)) name = '_' + name; used.add(name);
     return { name, data: Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)) };
-  });
+  }));
   const a = document.createElement('a');
   a.href = URL.createObjectURL(window.SimpleXlsx.zip(files, 'application/zip'));
   a.download = `제품사진_${fmtDate(new Date())}.zip`;
   document.body.appendChild(a); a.click(); a.remove();
   toast(`사진 ${withImg.length}장을 내려받았습니다.${withImg.length < list.length ? ` (사진 없는 제품 ${list.length - withImg.length}개 제외)` : ''}`);
 }
-function exportHtml(list) {
+async function exportHtml(list) {
+  list = await Promise.all(list.map(async (p) => (p.image ? { ...p, image: await imageDataURL(p.image) } : p)));
   const cols = attrList();
   const html = `<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>제품 목록</title><style>
     body{font-family:-apple-system,'Malgun Gothic',sans-serif;margin:24px;color:#1f2329}h1{font-size:20px}table{border-collapse:collapse;width:100%;font-size:13px}

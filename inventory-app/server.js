@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
+const zlib = require('node:zlib');
 
 const PORT = Number(process.env.PORT) || 3000;
 const DB_FILE = process.env.DB_FILE || path.join(__dirname, 'data', 'stockbox.db');
@@ -70,6 +71,11 @@ function addColumn(table, col, def) {
   if (!cols.includes(col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
 }
 addColumn('products', 'attrs', "TEXT DEFAULT '{}'");
+// 제품 사진은 목록 응답에 넣지 않고 /img/<해시>로 따로 받음. 사진이 바뀌면 트리거가 해시를 비우고, 다음 목록 조회 때 다시 계산.
+addColumn('products', 'image_hash', 'TEXT');
+db.exec(`CREATE INDEX IF NOT EXISTS products_image_hash ON products(image_hash);
+CREATE TRIGGER IF NOT EXISTS products_image_changed AFTER UPDATE OF image ON products
+  WHEN NEW.image IS NOT OLD.image BEGIN UPDATE products SET image_hash = NULL WHERE id = NEW.id; END;`);
 addColumn('partners', 'address', "TEXT DEFAULT ''");
 addColumn('teams', 'memo', "TEXT DEFAULT ''");
 addColumn('teams', 'company', "TEXT DEFAULT '{}'");
@@ -389,7 +395,7 @@ function productFields(b, existing = {}, teamId) {
     category: str(b.category ?? existing.category, 100),
     safety_stock: int(b.safety_stock ?? existing.safety_stock),
     memo: str(b.memo ?? existing.memo, 2000),
-    image: b.image !== undefined ? imageVal(b.image, 400000) : safeStoredImage(existing.image),
+    image: b.image !== undefined ? (resolveImage(b.image, teamId, existing.image) ?? imageVal(b.image, 400000)) : safeStoredImage(existing.image),
     attrs: teamId ? cleanAttrs(teamId, b.attrs, existing.attrs) : (existing.attrs || '{}'),
   };
   if (!f.name) fail(400, '제품명을 입력하세요.');
@@ -412,8 +418,29 @@ function insertProduct(teamId, b) {
   return Number(r.lastInsertRowid);
 }
 
+// 사진(data URL)의 내용 해시 → '/img/<해시>' 주소. 해시가 비어 있으면 계산해 저장.
+const imageHashOf = (data) => crypto.createHash('sha256').update(data).digest('hex').slice(0, 32);
+const IMG_REF_RE = /^\/img\/([0-9a-f]{32})$/;
+function imageRef(id, hash) {
+  if (hash) return '/img/' + hash;
+  const row = one('SELECT image FROM products WHERE id = ?', id);
+  if (!row?.image) return '';
+  const h = imageHashOf(row.image);
+  run('UPDATE products SET image_hash = ? WHERE id = ?', h, id);
+  return '/img/' + h;
+}
+// 화면이 돌려보낸 '/img/<해시>'는 '사진 그대로'라는 뜻 → 같은 팀의 그 사진을 찾아 씀
+function resolveImage(v, teamId, fallback) {
+  const m = IMG_REF_RE.exec(String(v ?? '').trim());
+  if (!m) return null;
+  const row = teamId ? one('SELECT image FROM products WHERE team_id = ? AND image_hash = ? AND image != \'\' LIMIT 1', teamId, m[1]) : null;
+  return row ? row.image : safeStoredImage(fallback);
+}
+let PRODUCT_COLS = null; // 사진 본문을 뺀 열 목록
 function listProducts(teamId, locationId) {
-  const products = all('SELECT * FROM products WHERE team_id = ? ORDER BY name COLLATE NOCASE', teamId);
+  PRODUCT_COLS ||= all('PRAGMA table_info(products)').map((c) => c.name).filter((c) => c !== 'image').join(', ');
+  const products = all(`SELECT ${PRODUCT_COLS}, image != '' AS has_image FROM products WHERE team_id = ? ORDER BY name COLLATE NOCASE`, teamId);
+  for (const p of products) { p.image = p.has_image ? imageRef(p.id, p.image_hash) : ''; delete p.has_image; delete p.image_hash; }
   const stocks = all(`SELECT s.product_id, s.location_id, s.qty FROM stock s JOIN products p ON p.id = s.product_id
                       WHERE p.team_id = ?`, teamId);
   const map = new Map();
@@ -877,7 +904,7 @@ T('POST', '/products/bulk', (ctx) => {
   if (products.length !== ids.length) fail(400, '존재하지 않는 제품이 포함되어 있습니다.');
   const simple = { name: (v) => { const t = str(v, 200); if (!t) fail(400, '이름을 입력하세요.'); return t; },
     cost: num, price: num, safety_stock: int, brand: (v) => str(v, 100), category: (v) => str(v, 100), memo: (v) => str(v, 2000),
-    image: (v) => imageVal(v, 400000) };
+    image: (v) => resolveImage(v, ctx.teamId, '') ?? imageVal(v, 400000) };
   tx(() => {
     if (simple[field]) {
       const v = simple[field](value);
@@ -973,8 +1000,9 @@ function getOrder(teamId, id) {
     FROM orders o LEFT JOIN partners p ON p.id = o.partner_id LEFT JOIN users u ON u.id = o.user_id
     WHERE o.id = ? AND o.team_id = ?`, int(id), teamId);
   if (!o) fail(404, '주문서를 찾을 수 없습니다.');
-  o.items = all(`SELECT i.*, pr.sku, pr.barcode, pr.cost, pr.price, pr.image FROM order_items i
+  o.items = all(`SELECT i.*, pr.sku, pr.barcode, pr.cost, pr.price, pr.image != '' AS has_image, pr.image_hash FROM order_items i
     LEFT JOIN products pr ON pr.id = i.product_id WHERE i.order_id = ? ORDER BY i.sort, i.id`, o.id);
+  for (const i of o.items) { i.image = i.has_image ? imageRef(i.product_id, i.image_hash) : ''; delete i.has_image; delete i.image_hash; }
   o.transactions = all(`SELECT t.id, t.type, t.date, t.order_role, l.name AS location_name, u.name AS user_name,
       (SELECT SUM(qty) FROM tx_items WHERE tx_id = t.id) AS total_qty
     FROM transactions t LEFT JOIN locations l ON l.id = t.location_id LEFT JOIN users u ON u.id = t.user_id
@@ -1306,14 +1334,37 @@ T('GET', '/analytics', (ctx) => {
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' };
 
+// 압축해 둔 정적 파일 (파일이 바뀌면 다시 압축)
+const gzCache = new Map();
+const wantsGzip = (req) => /\bgzip\b/.test(req.headers['accept-encoding'] || '');
+const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.json', '.svg', '.webmanifest', '.txt']);
 function serveStatic(req, res, pathname) {
   let file = path.normalize(path.join(PUBLIC, decodeURIComponent(pathname)));
   if (!file.startsWith(PUBLIC)) { res.writeHead(403); return res.end(); }
   if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(PUBLIC, 'index.html');
+  const st = fs.statSync(file), ext = path.extname(file);
+  // 파일이 그대로면 '304 바뀐 것 없음'만 보냄 (다시 받지 않음)
+  const etag = `"${st.size.toString(36)}-${Math.floor(st.mtimeMs).toString(36)}"`;
   // 글꼴 파일은 바뀌지 않으므로 오래 캐시, 나머지는 매번 확인
-  const cache = path.extname(file) === '.woff2' ? 'public, max-age=31536000, immutable' : 'no-cache';
-  res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': cache });
+  const headers = { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': ext === '.woff2' ? 'public, max-age=31536000, immutable' : 'no-cache', ETag: etag, Vary: 'Accept-Encoding' };
+  if (req.headers['if-none-match'] === etag) { res.writeHead(304, headers); return res.end(); }
+  if (COMPRESSIBLE.has(ext) && wantsGzip(req)) {
+    let c = gzCache.get(file);
+    if (!c || c.etag !== etag) { c = { etag, body: zlib.gzipSync(fs.readFileSync(file), { level: 9 }) }; gzCache.set(file, c); }
+    res.writeHead(200, { ...headers, 'Content-Encoding': 'gzip', 'Content-Length': c.body.length });
+    return res.end(c.body);
+  }
+  res.writeHead(200, { ...headers, 'Content-Length': st.size });
   fs.createReadStream(file).pipe(res);
+}
+// 제품 사진: 주소가 내용 해시라서 바뀌지 않음 → 1년 캐시. 해시(128비트)를 모르면 찾을 수 없음.
+function serveImage(req, res, hash) {
+  const row = one('SELECT image FROM products WHERE image_hash = ? AND image != \'\' LIMIT 1', hash);
+  const m = /^data:(image\/(?:png|jpe?g|webp|gif));base64,(.+)$/.exec(row?.image || '');
+  if (!m) { res.writeHead(404, { 'Cache-Control': 'no-store' }); return res.end(); }
+  const body = Buffer.from(m[2], 'base64');
+  res.writeHead(200, { 'Content-Type': m[1], 'Content-Length': body.length, 'Cache-Control': 'public, max-age=31536000, immutable', ETag: `"${hash}"` });
+  res.end(body);
 }
 
 function readBody(req) {
@@ -1330,10 +1381,18 @@ function readBody(req) {
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
+  const im = /^\/img\/([0-9a-f]{32})$/.exec(url.pathname);
+  if (im) return serveImage(req, res, im[1]);
   if (!url.pathname.startsWith('/api/')) return serveStatic(req, res, url.pathname);
   const send = (status, data) => {
-    res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
-    res.end(JSON.stringify(data));
+    const json = Buffer.from(JSON.stringify(data));
+    if (json.length > 1024 && wantsGzip(req)) {
+      const gz = zlib.gzipSync(json, { level: 6 });
+      res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Encoding': 'gzip', 'Content-Length': gz.length, Vary: 'Accept-Encoding' });
+      return res.end(gz);
+    }
+    res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': json.length });
+    res.end(json);
   };
   try {
     let match = null, r;
