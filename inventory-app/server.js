@@ -817,6 +817,42 @@ T('PUT', '/partners/:id', (ctx) => {
     f.name, f.kind, f.contact, f.phone, f.email, f.address, f.memo, int(ctx.params.id), ctx.teamId);
   return { ok: true };
 });
+// ---------- 라벨 템플릿 (용지 + 디자인, 팀이 함께 씀) ----------
+db.exec(`CREATE TABLE IF NOT EXISTS label_templates (
+  id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  name TEXT NOT NULL, data TEXT NOT NULL DEFAULT '{}', user_id INTEGER,
+  created_at TEXT DEFAULT (datetime('now')), updated_at TEXT DEFAULT (datetime('now')));`);
+function labelTplBody(b) {
+  const name = str(b.name, 60);
+  if (!name) fail(400, '템플릿 이름을 입력하세요.');
+  if (!b.data || typeof b.data !== 'object' || Array.isArray(b.data)) fail(400, '템플릿 내용이 올바르지 않습니다.');
+  const data = JSON.stringify(b.data);
+  if (data.length > 20000) fail(400, '템플릿 내용이 너무 깁니다.');
+  return { name, data };
+}
+const labelTplOut = (t) => { let data = {}; try { data = JSON.parse(t.data); } catch {} return { ...t, data }; };
+function labelTplOwned(ctx, id) {
+  const t = one('SELECT * FROM label_templates WHERE id = ? AND team_id = ?', int(id), ctx.teamId);
+  if (!t) fail(404, '템플릿을 찾을 수 없습니다.');
+  if (t.user_id !== ctx.user.id && ROLE_RANK[ctx.role] < ROLE_RANK.manager) fail(403, '다른 사람이 만든 템플릿은 관리자만 고치거나 지울 수 있습니다.');
+  return t;
+}
+T('GET', '/label-templates', (ctx) => all(`SELECT l.*, u.name AS user_name FROM label_templates l LEFT JOIN users u ON u.id = l.user_id
+  WHERE l.team_id = ? ORDER BY l.name COLLATE NOCASE`, ctx.teamId).map(labelTplOut));
+T('POST', '/label-templates', (ctx) => {
+  const { name, data } = labelTplBody(ctx.body);
+  if (one('SELECT COUNT(*) AS c FROM label_templates WHERE team_id = ?', ctx.teamId).c >= 100) fail(400, '템플릿은 팀당 100개까지 저장할 수 있습니다.');
+  const r = run('INSERT INTO label_templates (team_id, name, data, user_id) VALUES (?, ?, ?, ?)', ctx.teamId, name, data, ctx.user.id);
+  return labelTplOut(one('SELECT * FROM label_templates WHERE id = ?', r.lastInsertRowid));
+});
+T('PUT', '/label-templates/:id', (ctx) => {
+  const t = labelTplOwned(ctx, ctx.params.id);
+  const { name, data } = labelTplBody(ctx.body);
+  run("UPDATE label_templates SET name = ?, data = ?, updated_at = datetime('now') WHERE id = ?", name, data, t.id);
+  return labelTplOut(one('SELECT * FROM label_templates WHERE id = ?', t.id));
+});
+T('DELETE', '/label-templates/:id', (ctx) => { const t = labelTplOwned(ctx, ctx.params.id); run('DELETE FROM label_templates WHERE id = ?', t.id); return { ok: true }; });
+
 T('DELETE', '/partners/:id', (ctx) => {
   run('DELETE FROM partners WHERE id = ? AND team_id = ?', int(ctx.params.id), ctx.teamId);
   return { ok: true };

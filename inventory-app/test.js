@@ -157,6 +157,15 @@ server.listen(0, async () => {
     const otxFull = (await call('GET', `/t/${tid}/transactions/${otx.id}`, null, a)).body;
     assert.equal((await call('PUT', `/t/${tid}/transactions/${otx.id}`, { items: [{ id: otxFull.items[0].id, qty: otxFull.items[0].qty + 1 }] }, a)).status, 400);
     assert.equal((await call('PUT', `/t/${tid}/transactions/${otx.id}`, { memo: '주문 메모 수정' }, a)).status, 200);
+    // 라벨 템플릿: 멤버도 만들 수 있고, 남이 만든 것은 관리자만 고침
+    const lt = (await call('POST', `/t/${tid}/label-templates`, { name: '기본 라벨', data: { mode: 'sheet', paper: 'formtec-3102' } }, b));
+    assert.equal(lt.status, 200);
+    assert.equal(lt.body.data.paper, 'formtec-3102');
+    assert.equal((await call('POST', `/t/${tid}/label-templates`, { name: '', data: {} }, a)).status, 400);
+    assert.equal((await call('PUT', `/t/${tid}/label-templates/${lt.body.id}`, { name: '고침', data: { mode: 'custom' } }, a)).status, 200);
+    const lt2 = (await call('POST', `/t/${tid}/label-templates`, { name: '관리자 것', data: {} }, a)).body;
+    assert.equal((await call('DELETE', `/t/${tid}/label-templates/${lt2.id}`, null, b)).status, 403);
+    assert.equal((await call('GET', `/t/${tid}/label-templates`, null, b)).body.length, 2);
     // 로그인 시도 제한: 5번 틀리면 잠김 (맞는 비밀번호도 잠금 동안 거부)
     await call('POST', '/auth/signup', { email: 'lock@x.com', name: 'L', password: 'secret1' });
     for (let i = 0; i < 4; i++) assert.equal((await call('POST', '/auth/login', { email: 'lock@x.com', password: 'nope!!' })).status, 401);
