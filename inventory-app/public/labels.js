@@ -359,7 +359,7 @@ async function pageLabels(el) {
           <div class="lb-save"><input class="input" id="lb-tpl-name" placeholder="템플릿 이름 (예: 매장 가격표)" aria-label="템플릿 이름" maxlength="60" value="${esc(templates.find((t) => t.id === o.tplId)?.name || '')}">
             <div class="lb-save-btns"><button type="button" class="btn" id="lb-save-new">새 템플릿으로 저장</button><button type="button" class="btn btn-primary" id="lb-save" ${o.tplId ? '' : 'hidden'}>이 템플릿에 덮어쓰기</button></div></div></section>
       <section class="card lb-prev-card"><h2 class="h3">미리보기 <span class="muted fs-sm fw-4" id="lb-pages"></span></h2>
-        <div class="lb-one" id="lb-one"></div><p class="muted fs-sm lb-hint" id="lb-hint"></p><div class="lb-preview" id="lb-preview"></div></section>
+        <div class="lb-one" id="lb-one"></div><p class="muted fs-sm lb-hint" id="lb-hint"></p><div class="lb-preview" id="lb-preview" role="group" aria-label="용지 미리보기 — 화살표로 칸을 옮기고 Enter로 시작 칸을 고릅니다"></div></section>
     </div>`;
   const L0 = () => labelLayout(o);
   const per = () => Math.max(1, L0().cols * L0().rows);
@@ -370,7 +370,7 @@ async function pageLabels(el) {
     return [...new Set(list.map((x) => x.maker))].map((m) => `<optgroup label="${esc(m)}">${list.filter((x) => x.maker === m).map((x) =>
       `<option value="${x.id}" ${o.paper === x.id ? 'selected' : ''}>${esc(x.name)} · ${x.paper} · ${x.cols * x.rows}칸 · ${x.lw}×${x.lh}mm</option>`).join('')}</optgroup>`).join('');
   };
-  const paperInfo = () => { const L = L0(); return `${L.name} — ${L.paper} 용지 한 장에 ${L.cols}×${L.rows} = ${L.cols * L.rows}칸, 라벨 ${L.lw}×${L.lh}mm`; };
+  const paperInfo = () => { const L = L0(); return `${L.name} — ${L.paper} 용지 한 장에 ${L.cols}×${L.rows}\u00a0=\u00a0${L.cols * L.rows}칸, 라벨\u00a0${L.lw}×${L.lh}mm`; };
   const drawPaper = () => {
     const box = $('#lb-paper', R);
     if (o.mode === 'sheet') {
@@ -406,8 +406,8 @@ async function pageLabels(el) {
     return S.products[0] || { name: '제품명 예시', sku: 'SKU-0001', barcode: '8801234567893', price: 5900, cost: 3000, total: 12, attrs: {} }; };
   const drawDesigns = () => {
     const p = sample();
-    $('#lb-designs', R).innerHTML = LABEL_DESIGNS.map((d) => `<button type="button" class="lb-design ${D().key === d.key ? 'on' : ''}" data-design="${d.key}" aria-pressed="${D().key === d.key}">
-      <span class="lb-thumb"><span class="label">${labelInnerHTML(p, d, toks)}</span></span><span class="lb-design-name"><small>${d.kind}</small>${d.name}</span></button>`).join('');
+    $('#lb-designs', R).innerHTML = LABEL_DESIGNS.map((d) => `<button type="button" class="lb-design ${D().key === d.key ? 'on' : ''}" data-design="${d.key}" aria-pressed="${D().key === d.key}" aria-label="${d.kind} — ${d.name}">
+      <span class="lb-thumb" aria-hidden="true"><span class="label">${labelInnerHTML(p, d, toks)}</span></span><span class="lb-design-name"><small>${d.kind}</small>${d.name}</span></button>`).join('');
   };
   const syncFields = () => {
     $('#lb-sym', R).value = D().code.sym; $('#lb-code', R).value = D().code.value; $('#lb-human', R).checked = D().code.human;
@@ -431,7 +431,7 @@ async function pageLabels(el) {
     const html = (preview ? pages.slice(0, 1) : pages).map((pg, pi) => `<div class="lb-page" style="width:calc(var(--mm)*${L.pw});height:calc(var(--mm)*${L.ph})">
       <div class="lb-shift" style="transform:translate(calc(var(--mm)*${+o.dx || 0}),calc(var(--mm)*${+o.dy || 0}))">${Array.from({ length: preview ? n : pg.length }, (_, i) => {
         const p = pg[i], skipped = pi === 0 && i < skip;
-        const pick = preview && o.mode !== 'thermal' ? `data-cell="${i}" role="button" tabindex="0" aria-label="${i + 1}번째 칸부터 인쇄"` : '';
+        const pick = preview && o.mode !== 'thermal' ? `data-cell="${i}" role="button" tabindex="${i === skip ? 0 : -1}" aria-label="${i + 1}번째 칸부터 인쇄${i === skip ? ' (지금 시작 칸)' : ''}"` : '';
         return `<div class="label ${p ? '' : skipped ? 'blank' : 'empty'}" style="${cell(i)}" ${pick}>${p ? labelInnerHTML(p, D(), toks) : ''}</div>`;
       }).join('')}</div></div>`).join('');
     return { html, count: pages.length, L };
@@ -447,7 +447,7 @@ async function pageLabels(el) {
     if (o.mode === 'thermal') one.innerHTML = '';
     else { // 라벨 하나를 크게: 글자·바코드가 잘리는지 확인용
       const k1 = Math.min(((one.clientWidth || 300) - 2) / L.lw, 150 / L.lh, 9);
-      one.innerHTML = `<div class="lb-one-box" style="--mm:${k1}px"><div class="label" style="width:calc(var(--mm)*${L.lw});height:calc(var(--mm)*${L.lh})">${labelInnerHTML(queue()[0] || sample(), D(), toks)}</div></div>
+      one.innerHTML = `<div class="lb-one-box" aria-hidden="true" style="--mm:${k1}px"><div class="label" style="width:calc(var(--mm)*${L.lw});height:calc(var(--mm)*${L.lh})">${labelInnerHTML(queue()[0] || sample(), D(), toks)}</div></div>
         <div class="lb-one-cap">라벨 1칸 확대 · 실제 ${L.lw}×${L.lh}mm${total ? '' : ' · 예시 제품'}</div>`;
     }
     const k = Math.min(((box.clientWidth || 360) - 24) / L.pw, 560 / L.ph, 8);
@@ -511,7 +511,16 @@ async function pageLabels(el) {
   }));
   const pickCell = (c) => { o.skip = +c.dataset.cell; save(); refresh(); $(`[data-cell="${o.skip}"]`, R)?.focus(); };
   $('#lb-preview', R).addEventListener('click', (e) => { const c = e.target.closest('[data-cell]'); if (c) pickCell(c); });
-  $('#lb-preview', R).addEventListener('keydown', (e) => { const c = e.target.closest('[data-cell]'); if (c && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pickCell(c); } });
+  $('#lb-preview', R).addEventListener('keydown', (e) => {
+    const c = e.target.closest('[data-cell]'); if (!c) return;
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); return pickCell(c); }
+    const i = +c.dataset.cell, cols = L0().cols, n = per();
+    const to = { ArrowLeft: i - 1, ArrowRight: i + 1, ArrowUp: i - cols, ArrowDown: i + cols, Home: 0, End: n - 1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    const nx = $(`[data-cell="${Math.max(0, Math.min(n - 1, to))}"]`, R); if (!nx) return;
+    c.tabIndex = -1; nx.tabIndex = 0; nx.focus();
+  });
   $('#lb-hint', R).addEventListener('click', (e) => { if (e.target.id === 'lb-skip-reset') { o.skip = 0; save(); refresh(); } });
   ['dx', 'dy'].forEach((k) => ($(`#lb-${k}`, R).oninput = (e) => { o[k] = Math.max(-20, Math.min(20, +e.target.value || 0)); save(); refresh(); }));
   // ---- 이벤트: 디자인 ----
