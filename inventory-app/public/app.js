@@ -1342,6 +1342,25 @@ function txReceipt(box, t) {
   };
   requestAnimationFrame(step);
 }
+// 막대 차트: 도형은 SVG로 화면 폭에 맞춰 늘리고, 글자(축 이름)는 HTML이라 모양이 그대로.
+// series: [{ k: 'YYYY-MM-DD', ...값 }], bars: [[값 이름, CSS 클래스, 이름표]], fmt: 축 숫자 형식
+function barChart({ series, bars, max, fmt, label }) {
+  // 기간이 짧아도 막대가 너무 넓어지지 않게 최소 12칸으로 그리고 가운데 정렬
+  const n = Math.max(12, series.length), off = (n - series.length) / 2, slot = 10, top = 95;
+  const y = (v) => 100 - (Math.max(0, v) / max) * top;
+  const bw = (slot - 2) / bars.length;
+  const shapes = series.map((s, i) => bars.map(([key, cls, name], j) => {
+    const v = s[key] || 0, x = (i + off) * slot + 1 + j * bw;
+    return `<rect x="${x}" y="${y(v)}" width="${Math.max(0.6, bw - 0.4)}" height="${100 - y(v)}" class="${cls}"><title>${s.k} ${name} ${fmt(v)}</title></rect>`;
+  }).join('')).join('');
+  const ticks = [...new Set([0, max / 2, max].map((v) => Math.round(v)))];
+  const every = Math.ceil(series.length / 8);
+  return `<div class="bchart" role="img" aria-label="${esc(label)}">
+    <div class="bc-y" aria-hidden="true">${ticks.map((t) => `<span style="bottom:${(t / max) * top}%">${fmt(t)}</span>`).join('')}</div>
+    <div class="bc-plot"><svg viewBox="0 0 ${n * slot} 100" preserveAspectRatio="none" aria-hidden="true">
+      ${ticks.map((t) => `<line x1="0" x2="${n * slot}" y1="${y(t)}" y2="${y(t)}" class="ch-grid" vector-effect="non-scaling-stroke"/>`).join('')}${shapes}</svg></div>
+    <div class="bc-x" aria-hidden="true">${series.map((s, i) => (i % every === 0 ? `<span style="left:${((i + off + 0.5) / n) * 100}%">${esc(s.k.slice(5))}</span>` : '')).join('')}</div></div>`;
+}
 // 기록 수정 창 (관리자): 날짜·거래처·메모·수량. 수량을 바꾸면 차이만큼 재고가 다시 맞춰짐.
 function txEditModal(t, after) {
   const T = TYPE[t.type];
@@ -1392,15 +1411,8 @@ async function pageAnalytics(el) {
   // daily stored as UTC day; acceptable approximation
   const series = dayKeys.map((k) => ({ k, in: byDay[k]?.in || 0, out: byDay[k]?.out || 0 }));
   const max = Math.max(4, ...series.map((s) => Math.max(s.in, s.out)));
-  const W = 800, H = 220, pl = 40, pb = 24, bw = (W - pl) / series.length;
-  const y = (v) => H - pb - (v / max) * (H - pb - 10);
-  const ticks = [...new Set([0, max / 2, max].map((v) => Math.round(v)))];
-  const svg = `<svg class="chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="일별 입출고 수량">
-    ${ticks.map((t) => `<line x1="${pl}" x2="${W}" y1="${y(t)}" y2="${y(t)}" class="ch-grid"/><text x="${pl - 6}" y="${y(t) + 4}" font-size="11" class="ch-axis" text-anchor="end">${fmtNum(t)}</text>`).join('')}
-    ${series.map((s, i) => { const x = pl + i * bw, w = Math.max(1, bw / 2 - 1.5);
-      return `<rect x="${x + 1}" y="${y(s.in)}" width="${w}" height="${H - pb - y(s.in)}" class="ch-in" rx="1.5"><title>${s.k} 입고 ${fmtNum(s.in)}</title></rect>
-        <rect x="${x + 1 + w + 1}" y="${y(s.out)}" width="${w}" height="${H - pb - y(s.out)}" class="ch-out" rx="1.5"><title>${s.k} 출고 ${fmtNum(s.out)}</title></rect>
-        ${i % Math.ceil(series.length / 8) === 0 ? `<text x="${x + bw / 2}" y="${H - 6}" font-size="11" class="ch-axis" text-anchor="middle">${s.k.slice(5)}</text>` : ''}`; }).join('')}</svg>`;
+  const svg = barChart({ series, max, fmt: fmtNum, label: `일별 입출고 수량: 입고 ${fmtNum(series.reduce((t, x) => t + x.in, 0))}, 출고 ${fmtNum(series.reduce((t, x) => t + x.out, 0))}`,
+    bars: [['in', 'ch-in', '입고'], ['out', 'ch-out', '출고']] });
   el.innerHTML = `${pageHead('대시보드', '분석', `<select class="input" id="an-days" aria-label="기간" style="width:130px">${[7, 30, 90, 365].map((d) => `<option value="${d}" ${days === d ? 'selected' : ''}>최근 ${d}일</option>`).join('')}</select>`)}
     <div class="kpis">
       <div class="card kpi"><div class="k-label">총 품목</div><div class="k-val">${fmtNum(a.product_count)}</div></div>
@@ -2441,12 +2453,7 @@ async function pageSalesReport(el) {
   const byDay = {}; for (const [k, val] of Object.entries(r.daily)) { const lk = fmtDate(k + 'T12:00:00Z'); byDay[lk] = (byDay[lk] || 0) + val; }
   const series = days.map((k) => ({ k, v: byDay[k] || 0 }));
   const max = Math.max(10000, ...series.map((s) => s.v));
-  const W = 800, H = 180, pl = 70, pb = 22, bw = (W - pl) / Math.max(1, series.length);
-  const y = (val) => H - pb - (Math.max(0, val) / max) * (H - pb - 10);
-  const chart = `<svg class="chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="일별 순매출">
-    ${[0, max / 2, max].map((tk) => `<line x1="${pl}" x2="${W}" y1="${y(tk)}" y2="${y(tk)}" class="ch-grid"/><text x="${pl - 6}" y="${y(tk) + 4}" font-size="11" class="ch-axis" text-anchor="end">${won(Math.round(tk))}</text>`).join('')}
-    ${series.map((s, i) => `<rect x="${pl + i * bw + 1}" y="${y(s.v)}" width="${Math.max(1, bw - 2)}" height="${H - pb - y(s.v)}" class="ch-primary" rx="1.5"><title>${s.k} ${won(s.v)}</title></rect>
-      ${i % Math.ceil(series.length / 8) === 0 ? `<text x="${pl + i * bw + bw / 2}" y="${H - 5}" font-size="11" class="ch-axis" text-anchor="middle">${s.k.slice(5)}</text>` : ''}`).join('')}</svg>`;
+  const chart = barChart({ series, max, fmt: (v) => won(Math.round(v)), label: `일별 순매출 합계 ${won(series.reduce((t, x) => t + x.v, 0))}`, bars: [['v', 'ch-primary', '순매출']] });
   const prodRows = r.products, partRows = r.partners;
   $('#sr-body', el).innerHTML = `<div class="kpis kpis-6">
       <div class="card kpi"><div class="k-label">판매액</div><div class="k-val">${won(t.sales)}</div></div>

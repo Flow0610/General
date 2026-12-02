@@ -8,7 +8,7 @@
   --primary-line: #a9c8ff; --primary-hit: #cfe0ff; --primary-ink: #0a2a66;
   --accent: var(--primary);
   /* 재고 움직임: 입고·출고·이동·조정 */
-  --in: #0a7a55; --in-strong: #0a6e4b; --in-soft: #e6f6ef; /* 입고 = 늘어남 → 초록 (브랜드 파랑과 구별) */
+  --in: #0b63f3; --in-strong: #0a4fcf; --in-soft: #eaf2ff; /* 입고 = 블루 (사용자 요청, 2026-12-02) */
   --out: #d92d3a; --out-strong: #b42330; --out-ink: #8f1d26; --out-soft: #ffeef0;
   --move: #a86200; --move-strong: #8a4b00; --move-soft: #fff4e0; --move-icon: #f5a524;
   --adjust: #7c3aed; --adjust-soft: #f1ebff;
@@ -1159,3 +1159,16 @@ button.team-switch, .team-switch { margin: 14px 12px 6px; width: calc(100% - 24p
   .sidebar .nav-item { height: 44px; }
   .sidebar .nav-sub .nav-item { height: 42px; }
 }
+
+/* ---------- v8.15: 막대 차트 (도형은 늘어나고 글자는 그대로) ---------- */
+.bchart { display: grid; grid-template-columns: auto 1fr; grid-template-rows: 1fr 24px; column-gap: 10px; height: 240px; margin-top: 4px; }
+.bc-y { grid-row: 1; grid-column: 1; position: relative; min-width: 4ch; }
+.bc-y span, .bc-x span { position: absolute; font-size: var(--fs-xs); color: var(--text-3); font-variant-numeric: tabular-nums; white-space: nowrap; line-height: 1; }
+.bc-y span { right: 0; transform: translateY(50%); }
+.bc-plot { grid-row: 1; grid-column: 2; position: relative; }
+.bc-plot svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.bc-plot .ch-grid { stroke: var(--line); stroke-width: 1; }
+.bc-plot .ch-in { fill: var(--in); } .bc-plot .ch-out { fill: var(--out); } .bc-plot .ch-primary { fill: var(--primary); }
+.bc-x { grid-row: 2; grid-column: 2; position: relative; }
+.bc-x span { top: 8px; transform: translateX(-50%); }
+@media (max-width: 900px) { .bchart { height: 200px; } }
