@@ -499,7 +499,8 @@ def build_audio(clips, sfx_events, total, path):
         s = sfx_sound(kind); i = int(t * SR)
         if i < n:
             fx[i:i + len(s)] += s[: n - i]
-    music = synth_music(n / SR)
+    m = synth_music(n / SR)
+    music = np.zeros(n, np.float32); music[: min(n, len(m))] = m[:n]
     # 더킹: 목소리가 나올 때 음악을 줄임
     env = np.abs(voice)
     win = int(0.25 * SR)
