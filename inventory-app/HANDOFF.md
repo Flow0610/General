@@ -15,7 +15,8 @@
 - 라벨 화면(labels.js): 디자인 카드는 썸네일 `aria-hidden` + 버튼 이름 '종류 — 이름'. 용지 미리보기 칸은 Tab 정지점 하나(지금 시작 칸),
   화살표·Home·End로 칸 이동, Enter·Space로 시작 칸 선택(roving tabindex). 1칸 확대 미리보기는 그림이라 숨김. 용지 안내 줄바꿈 정리(nbsp + text-wrap: pretty).
 - 휴대폰 메뉴 서랍: margin-left 애니메이션 → transform(배치 다시 계산 안 함). PC 접기 버튼도 left → transform. PC 사이드바 접기는 본문 폭이 바뀌어야 해서 margin 그대로.
-- 카드 안 카드 정리: 주문서 '세금·할인 설정'과 제품 상세 숫자 띠를 테두리 상자 → 위아래 선. 옛 청록 팀 글자 규칙 삭제.
+- 카드 안 카드 정리: 주문서 '세금·할인 설정', 제품 상세 숫자 띠, 라벨 화면 제품 목록을 테두리 상자 → 위아래 선. 옛 청록 팀 글자 규칙 삭제.
+- 검사기 남은 것(모두 오탐): 메모 입력 틀(nested-cards), 라벨 화면 세로 길이 차(미리보기 칸은 sticky라 따라옴), 분할 버튼 구분선, 라벨 건너뛸 칸 줄무늬.
 
 ## v8.22 (2026-12-02): `/impeccable audit` 권장 순서대로 반영 (점검 15/20, 기록 `.impeccable/audit/`)
 - harden: 이미지 대체 텍스트(제품 사진=제품명, 미리보기·로고), 필수(*) 칸에 `aria-required`(a11yPass가 `label.req`, `label > .req`, 제품 줄 수량에 붙임),

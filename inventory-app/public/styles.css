@@ -1539,3 +1539,4 @@ select.input.o-period { width: 140px; flex: none; }
 .lb-paper-info { text-wrap: pretty; }
 /* 라벨 미리보기: 키보드로 고른 칸 표시 */
 .lb-page .label[data-cell]:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.lb-list { border: 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); border-radius: 0; }
