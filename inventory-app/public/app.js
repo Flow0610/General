@@ -907,7 +907,7 @@ function pageTx(el, type) {
       const qy = inp.value.trim().toLowerCase();
       results = S.products.filter((p) => matchProduct(p, qy)).slice(0, 40);
       hl = 0; moved = false;
-      drop.innerHTML = results.length ? results.map((p, i) => `<div class="opt ${i === hl ? 'hl' : ''}" data-pid="${p.id}"><div class="o-main"><div>${esc(p.name)}</div><div class="o-sub">${esc(p.sku)} ${esc(p.barcode)}</div></div>
+      drop.innerHTML = results.length ? results.map((p, i) => `<div class="opt ${i === hl ? 'hl' : ''}" data-pid="${p.id}"><div class="o-main"><div>${esc(p.name)}</div><div class="o-sub">${esc(productInfo(p))}</div></div>
         <div class="o-qty">${d.location_id ? '현재고 ' + fmtNum(stockAt(p)) : '총 ' + fmtNum(p.total)}</div></div>`).join('') : '<div class="opt muted">검색 결과가 없습니다.</div>';
       drop.classList.remove('hidden');
     };
@@ -1988,7 +1988,7 @@ function productPicker(box, { onPick, meta = () => '' }) {
   const show = () => {
     const qy = inp.value.trim().toLowerCase();
     results = S.products.filter((p) => matchProduct(p, qy)).slice(0, 40); hl = 0; moved = false;
-    drop.innerHTML = results.length ? results.map((p, i) => `<div class="opt ${i === hl ? 'hl' : ''}" data-pid="${p.id}"><div class="o-main"><div>${esc(p.name)}</div><div class="o-sub">${esc(p.sku)} ${esc(p.barcode)}</div></div>
+    drop.innerHTML = results.length ? results.map((p, i) => `<div class="opt ${i === hl ? 'hl' : ''}" data-pid="${p.id}"><div class="o-main"><div>${esc(p.name)}</div><div class="o-sub">${esc(productInfo(p))}</div></div>
       <div class="o-qty">${meta(p)}</div></div>`).join('') : '<div class="opt muted">검색 결과가 없습니다.</div>';
     drop.classList.remove('hidden');
   };
