@@ -1652,8 +1652,8 @@ function pageProducts(el) {
     const th = (k, label, sortKey = k, cls = '') => (colOn(k) ? `<th class="sortable ${cls}" data-sort="${sortKey}">${esc(label)}${arrow(sortKey)}</th>` : '');
     const attrs = S.attributes || [];
     const allSel = view.length && view.every((p) => S.prodSel.has(p.id)), someSel = view.some((p) => S.prodSel.has(p.id));
-    $('#p-table', el).innerHTML = `<thead><tr><th class="chk"><input type="checkbox" id="p-all" aria-label="모두 선택" ${allSel ? 'checked' : ''}></th>
-      ${colOn('image') ? '<th class="w-60">사진</th>' : ''}<th class="sortable split" data-sort="name">제품명${arrow('name')}</th>
+    $('#p-table', el).innerHTML = `<thead><tr><th class="chk ev-fit"><input type="checkbox" id="p-all" aria-label="모두 선택" ${allSel ? 'checked' : ''}></th>
+      ${colOn('image') ? '<th class="ev-fit">사진</th>' : ''}<th class="sortable split ev-name" data-sort="name">제품명${arrow('name')}</th>
       ${th('sku', 'SKU')}${th('barcode', '바코드')}${th('cost', '구매가')}${th('price', '판매가')}${th('brand', '브랜드')}${th('category', '카테고리')}
       ${attrs.map((a) => th('a' + a.id, a.name)).join('')}${th('safety', '안전재고', 'safety_stock')}${th('total', '총 수량', 'total', 'num')}
       ${colOn('locs') ? S.locations.map((l) => `<th class="num">${esc(l.name)}</th>`).join('') : ''}${th('created', '생성일', 'created_at')}</tr></thead>
@@ -1679,7 +1679,7 @@ function pageProducts(el) {
     <div class="toolbar"><div class="search-box w-440 maxw-full">${icon('search')}<input class="input" id="p-q" placeholder="이름, 바코드, 속성 검색" value="${esc(S.prodQuery)}"></div>
       <button class="btn btn-icon" id="p-scan" aria-label="바코드 스캔">${icon('scan')}</button>
       <div class="spacer"></div><button class="text-btn" id="p-export">${icon('export')} 엑셀 내보내기</button><button class="text-btn" id="p-cols">${icon('settings')} 컬럼 설정</button></div>
-    <div class="table-wrap"><table class="tbl" id="p-table"></table></div>
+    <div class="table-wrap"><table class="tbl tbl-even" id="p-table"></table></div>
     <div class="pager"><span class="muted">보기</span><select class="input w-80" id="p-per" aria-label="쪽당 개수">${[30, 50, 100, 200].map((n) => `<option ${S.prodPer === n ? 'selected' : ''}>${n}</option>`).join('')}</select>
       <div class="spacer"></div><span id="p-pageinfo" class="muted"></span><button class="btn btn-sm btn-icon" id="p-prev" aria-label="이전 쪽">${icon('left')}</button><button class="btn btn-sm btn-icon flip-x" id="p-next" aria-label="다음 쪽">${icon('left')}</button></div>
     <div class="bulk-bar" id="p-bulk"><span class="bb-count" id="p-selcnt"></span>
@@ -1886,7 +1886,7 @@ async function importProducts(after) {
 // ---------------- 속성 ----------------
 function pageAttributes(el) {
   el.innerHTML = `${pageHead('속성', '데이터 관리')}<p class="muted mt-n8">제품에 붙일 정보 항목입니다. 추가한 속성은 제품 등록·검색·묶어보기·엑셀에 사용됩니다.</p>
-    <div class="table-wrap"><table class="tbl minw-420"><thead><tr><th class="w-40"></th><th>이름</th><th>종류</th><th class="w-150"></th></tr></thead>
+    <div class="table-wrap"><table class="tbl tbl-even"><thead><tr><th class="ev-fit"><span class="sr-only">순서</span></th><th class="ev-name">이름</th><th>종류</th><th class="ev-fit"><span class="sr-only">작업</span></th></tr></thead>
     <tbody>${attrList().map((a) => `<tr><td class="muted">≡</td><td class="name-cell">${esc(a.name)}</td><td>텍스트</td>
       <td class="ta-r">${a.builtin ? '<span class="badge gray">기본</span>' : can('manager') ? `<button class="btn btn-sm" data-ren="${a.id}">수정</button> <button class="btn btn-sm btn-danger" data-del="${a.id}">삭제</button>` : ''}</td></tr>`).join('')}</tbody></table></div>
     ${can('manager') ? `<div class="ta-c p-14"><button class="link" id="at-add">${icon('plus')} 항목 추가</button></div>` : ''}`;
@@ -1916,9 +1916,9 @@ function pageLocations(el) {
   el.innerHTML = `${pageHead('위치', '데이터 관리', can('manager') ? `<button class="btn btn-primary" id="l-add">${icon('plus')} 위치 추가</button>` : '')}
     <div class="toolbar"><div class="search-box w-320">${icon('search')}<input class="input" id="l-q" placeholder="위치 검색"></div>
       <div class="spacer"></div><button class="text-btn" id="l-export">${icon('export')} 엑셀 내보내기</button></div>
-    <div class="table-wrap"><table class="tbl minw-520"><thead><tr><th>이름</th><th>메모</th><th class="num">보유 품목</th><th class="num">재고 수량</th><th class="w-140"></th></tr></thead><tbody id="l-body"></tbody></table></div>`;
+    <div class="table-wrap"><table class="tbl tbl-even"><thead><tr><th class="ev-name">이름</th><th class="ev-wide">메모</th><th class="num">보유 품목</th><th class="num">재고 수량</th><th class="ev-fit"><span class="sr-only">작업</span></th></tr></thead><tbody id="l-body"></tbody></table></div>`;
   const draw = () => {
-    $('#l-body', el).innerHTML = S.locations.filter((l) => matchText([l.name, l.memo], qy)).map((l) => `<tr><td class="name-cell">${esc(l.name)}</td><td>${esc(l.memo)}</td>
+    $('#l-body', el).innerHTML = S.locations.filter((l) => matchText([l.name, l.memo], qy)).map((l) => `<tr><td class="name-cell">${esc(l.name)}</td><td><span class="cell-clip" title="${esc(l.memo)}">${esc(l.memo)}</span></td>
       <td class="num">${fmtNum(l.product_count)}</td><td class="num qty-strong">${fmtNum(l.total_qty)}</td>
       <td class="ta-r">${can('manager') ? `<button class="btn btn-sm" data-edit="${l.id}">수정</button> <button class="btn btn-sm btn-danger" data-del="${l.id}">삭제</button>` : ''}</td></tr>`).join('')
       || '<tr><td colspan="5"><div class="empty">검색 결과가 없습니다.</div></td></tr>';
@@ -1928,8 +1928,8 @@ function pageLocations(el) {
   $('#l-export', el).onclick = () => exportSheet('위치', S.locations.map((l) => ({ 이름: l.name, 메모: l.memo, 보유품목: l.product_count, 재고수량: l.total_qty })));
   const edit = (l) => modal({
     title: l ? '위치 수정' : '위치 추가',
-    body: `<div class="field"><label class="req">위치명</label><input class="input" id="l-name" value="${esc(l?.name || '')}" placeholder="예: 월산리 창고"></div>
-      <div class="field"><label>메모</label><input class="input" id="l-memo" value="${esc(l?.memo || '')}" placeholder="주소 등"></div>`,
+    body: `<div class="field"><label class="req" for="l-name">위치명</label><input class="input" id="l-name" value="${esc(l?.name || '')}" placeholder="위치 이름을 입력해 주세요 (예: 본사 창고, 매장)"></div>
+      <div class="field"><label for="l-memo">메모</label><textarea class="input" id="l-memo" rows="3" placeholder="주소, 담당자 등 메모를 입력해 주세요">${esc(l?.memo || '')}</textarea></div>`,
     foot: '<button class="btn" data-close>취소</button><button class="btn btn-primary" id="l-save">저장</button>',
     onMount: (m, close) => {
       $('#l-name', m).focus();
@@ -1979,11 +1979,11 @@ function pagePartners(el) {
   el.innerHTML = `${pageHead('거래처', '데이터 관리', `<button class="btn btn-primary" id="pt-add">${icon('plus')} 거래처 추가</button>`)}
     <div class="toolbar"><div class="search-box w-360">${icon('search')}<input class="input" id="pt-q" placeholder="이름, 전화번호, 이메일, 주소, 메모 검색"></div>
       <div class="spacer"></div><button class="text-btn" id="pt-export">${icon('export')} 엑셀 내보내기</button></div>
-    <div class="table-wrap"><table class="tbl"><thead><tr><th>종류</th><th>이름</th><th>담당자</th><th>전화번호</th><th>이메일</th><th>주소</th><th>메모</th><th class="w-60"></th></tr></thead><tbody id="pt-body"></tbody></table></div>`;
+    <div class="table-wrap"><table class="tbl tbl-even"><thead><tr><th>종류</th><th class="ev-name">이름</th><th>담당자</th><th>전화번호</th><th>이메일</th><th class="ev-wide">주소</th><th class="ev-wide">메모</th><th class="ev-fit"><span class="sr-only">작업</span></th></tr></thead><tbody id="pt-body"></tbody></table></div>`;
   const draw = () => {
     const list = S.partners.filter((p) => matchText([p.name, p.contact, p.phone, p.email, p.address, p.memo], qy));
     $('#pt-body', el).innerHTML = list.map((p) => `<tr class="clickable" data-id="${p.id}"><td><span class="badge ${p.kind === 'customer' ? 'red' : p.kind === 'supplier' ? '' : 'gray'}">${KIND[p.kind]}</span></td>
-      <td class="name-cell">${esc(p.name)}</td><td>${esc(p.contact)}</td><td>${esc(p.phone)}</td><td>${esc(p.email)}</td><td>${esc(p.address)}</td><td>${esc(p.memo)}</td>
+      <td class="name-cell">${esc(p.name)}</td><td>${esc(p.contact)}</td><td>${esc(p.phone)}</td><td>${esc(p.email)}</td><td><span class="cell-clip" title="${esc(p.address)}">${esc(p.address)}</span></td><td><span class="cell-clip" title="${esc(p.memo)}">${esc(p.memo)}</span></td>
       <td><button class="btn btn-sm btn-ghost btn-danger" data-del="${p.id}" aria-label="삭제">${icon('trash')}</button></td></tr>`).join('')
       || `<tr><td colspan="8"><div class="empty">${icon('partner')}<div>${S.partners.length ? '검색 결과가 없습니다.' : '등록된 거래처가 없습니다.'}</div></div></td></tr>`;
   };
@@ -2164,7 +2164,7 @@ async function pageOrders(el, page) {
       <div class="spacer"></div><button type="button" class="text-btn hide-m" id="o-cols">${icon('settings')} 컬럼 설정</button><button type="button" class="text-btn" id="o-refresh">${icon('refresh')}<span class="hide-m">새로고침</span></button></div>
     <div class="o-bulk hide-m" id="o-bulk" hidden></div><div class="sr-only" id="o-live" role="status" aria-live="polite"></div>
     <div class="m-cards" id="o-cards" role="list"></div>
-    <div class="table-wrap hide-m"><table class="tbl orders-tbl"><thead><tr><th class="col-ck"><input type="checkbox" class="check" id="o-all" aria-label="이 페이지 모두 선택"></th>${COLS.map(([k, l]) => `<th class="oc-${k} ${['items', 'progress', 'amount'].includes(k) ? 'num' : ''}">${l}</th>`).join('')}</tr></thead>
+    <div class="table-wrap hide-m"><table class="tbl tbl-even orders-tbl"><thead><tr><th class="col-ck ev-fit"><input type="checkbox" class="check" id="o-all" aria-label="이 페이지 모두 선택"></th>${COLS.map(([k, l]) => `<th class="oc-${k} ${['items', 'progress', 'amount'].includes(k) ? 'num' : ''}">${l}</th>`).join('')}</tr></thead>
       <tbody id="o-body"><tr><td colspan="${COLS.length + 1}"><div class="empty">불러오는 중…</div></td></tr></tbody></table></div>
     <div class="o-pager" id="o-pager"></div>`;
   $('#o-new', el).onclick = () => { S.of = null; go(`/t/${S.teamId}/${K.page}/new`); };
@@ -2216,8 +2216,8 @@ async function pageOrders(el, page) {
       status: stBadge(o.status, kind), date: esc(o.order_date), no: `<a class="o-no" href="#/t/${S.teamId}/${K.page}/${o.id}">${esc(o.no)}</a>`, partner: esc(o.partner_name || '-'), items: fmtNum(o.item_count),
       progress: `<div class="o-prog ${pct >= 100 ? 'full' : ''}" title="${K.done} ${fmtNum(o.done_qty)} / 주문 ${fmtNum(o.total_qty)}"><span>${fmtNum(o.done_qty)} / ${fmtNum(o.total_qty)}</span><i><b style="width:${pct}%"></b></i></div>`,
       amount: won(o.amount), due: `<span class="${overdue(o) ? 'qty-low' : ''}">${esc(o.due_date || '-')}</span>`, ref: esc(o.ref_order_no || '-'),
-      products: `${esc(o.product_names || '')}${o.item_count > 3 ? ` <span class="muted">외 ${o.item_count - 3}개</span>` : ''}`,
-      memo: `<span class="o-memo" title="${esc(o.memo || '')}">${esc(o.memo || '')}</span>`, user: esc(o.user_name || ''),
+      products: `<span class="cell-clip" title="${esc(o.product_names || '')}">${esc(o.product_names || '')}${o.item_count > 3 ? ` <span class="muted">외 ${o.item_count - 3}개</span>` : ''}</span>`,
+      memo: `<span class="o-memo cell-clip" title="${esc(o.memo || '')}">${esc(o.memo || '')}</span>`, user: esc(o.user_name || ''),
     })[k];
   };
   const drawBulk = () => {
@@ -2839,7 +2839,7 @@ async function pageCounts(el) {
     <p class="muted c-intro">위치 하나를 정해 실제 수량을 세고, 끝나면 차이를 한 번에 재고에 반영합니다. 팀원과 함께 세거나 바코드로 스캔할 수 있습니다.</p>
     <div class="tabs" id="c-tabs" role="tablist">${[['', '전체'], ['counting', '진행 중'], ['done', '완료'], ['canceled', '취소']].map(([k, l]) => `<button class="tab ${F.st === k ? 'active' : ''}" role="tab" aria-selected="${F.st === k}" data-st="${k}">${l} <span class="tab-n" data-n="${k}"></span></button>`).join('')}</div>
     <div class="m-cards" id="c-cards" role="list"></div>
-    <div class="table-wrap hide-m"><table class="tbl counts-tbl"><thead><tr><th>제목</th><th>위치</th><th>상태</th><th class="num">제품 (센 수 / 전체)</th><th>시작일</th><th>시작한 사람</th></tr></thead>
+    <div class="table-wrap hide-m"><table class="tbl tbl-even counts-tbl"><thead><tr><th class="ev-name">제목</th><th>위치</th><th>상태</th><th class="num">제품 (센 수 / 전체)</th><th>시작일</th><th>시작한 사람</th></tr></thead>
       <tbody id="c-body"><tr><td colspan="6"><div class="empty">불러오는 중…</div></td></tr></tbody></table></div>`;
   $('#c-new', el).onclick = () => go(`/t/${S.teamId}/count/new`);
   $$('#c-tabs [data-st]', el).forEach((b) => (b.onclick = () => { F.st = b.dataset.st; pageCounts(el); }));
@@ -3303,7 +3303,7 @@ async function pageLowStock(el) {
       <div class="search-box w-320">${icon('search')}<input class="input" id="ls-q" placeholder="이름, 바코드, 속성 검색" value="${esc(F.q)}"></div>
       <label class="check-label"><input type="checkbox" class="check" id="ls-all" ${F.all ? 'checked' : ''}> 안전 재고 설정된 제품 모두 보기</label></div>
     <div class="m-cards" id="ls-cards" role="list"></div>
-    <div class="table-wrap hide-m"><table class="tbl minw-640"><thead><tr><th>제품명</th><th>SKU</th><th class="num">${F.loc ? esc(locName(F.loc)) + ' 재고' : '현재 재고'}</th><th class="num">안전 재고</th><th class="num">부족 수량</th><th>상태</th></tr></thead><tbody id="ls-body"></tbody></table></div>`;
+    <div class="table-wrap hide-m"><table class="tbl tbl-even"><thead><tr><th class="ev-name">제품명</th><th>SKU</th><th class="num">${F.loc ? esc(locName(F.loc)) + ' 재고' : '현재 재고'}</th><th class="num">안전 재고</th><th class="num">부족 수량</th><th>상태</th></tr></thead><tbody id="ls-body"></tbody></table></div>`;
   draw();
   $('#ls-loc', el).onchange = (e) => { F.loc = e.target.value; pageLowStock(el); };
   $('#ls-q', el).oninput = debounce((e) => { F.q = e.target.value; draw(); }, 120);
