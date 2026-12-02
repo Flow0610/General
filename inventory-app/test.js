@@ -166,6 +166,76 @@ server.listen(0, async () => {
     const lt2 = (await call('POST', `/t/${tid}/label-templates`, { name: '관리자 것', data: {} }, a)).body;
     assert.equal((await call('DELETE', `/t/${tid}/label-templates/${lt2.id}`, null, b)).status, 403);
     assert.equal((await call('GET', `/t/${tid}/label-templates`, null, b)).body.length, 2);
+    // v8.18 주문서: 할인·세금·추가 비용·커스텀 필드·번호 직접 입력
+    const cust = (await call('POST', `/t/${tid}/partners`, { name: '고객B', kind: 'customer' }, a)).body.id;
+    const p818 = (await call('POST', `/t/${tid}/products`, { name: '세금상품', price: 10000, cost: 4000 }, a)).body.id;
+    await call('POST', `/t/${tid}/transactions`, { type: 'in', location_id: loc1, items: [{ product_id: p818, qty: 20 }] }, a);
+    const s8 = (await call('POST', `/t/${tid}/orders`, { kind: 'sale', status: 'open', no: 'SO-A-77', partner_id: cust, disc_type: 'pct', tax_type: 'excl',
+      charges: [{ name: '배송비', amount: 3000 }], fields: [{ name: '주문 채널', value: '스마트스토어' }],
+      items: [{ product_id: p818, qty: 2, unit_price: 10000, discount: 10, tax_rate: 10 }] }, a)).body;
+    assert.deepEqual([s8.no, s8.totals.supply, s8.totals.tax, s8.totals.total, s8.fields[0].value, s8.charges[0].amount], ['SO-A-77', 18000, 1800, 22800, '스마트스토어', 3000]);
+    assert.equal((await call('POST', `/t/${tid}/orders`, { kind: 'sale', no: 'SO-A-77', items: [{ product_id: p818, qty: 1 }] }, a)).status, 400);
+    assert.equal((await call('POST', `/t/${tid}/orders`, { kind: 'sale', items: [{ product_id: p818, qty: 1, discount: 120 }] }, a)).status, 400);
+    assert.equal((await call('POST', `/t/${tid}/orders`, { kind: 'sale', disc_type: 'amt', items: [{ product_id: p818, qty: 1, unit_price: 100, discount: 200 }] }, a)).status, 400);
+    assert.equal((await call('POST', `/t/${tid}/orders`, { kind: 'sale', charges: [{ name: '', amount: 10 }], items: [{ product_id: p818, qty: 1 }] }, a)).status, 400);
+    const s9 = (await call('POST', `/t/${tid}/orders`, { kind: 'sale', tax_type: 'incl', items: [{ product_id: p818, qty: 1, unit_price: 11000, tax_rate: 10 }] }, a)).body;
+    assert.deepEqual([s9.no, s9.totals.supply, s9.totals.tax, s9.totals.total], ['SO-0002', 10000, 1000, 11000]);
+    assert.equal((await call('GET', `/t/${tid}/orders?kind=sale`, null, a)).body.find((x) => x.id === s8.id).amount, 22800);
+    assert.equal((await call('GET', `/t/${tid}/order-prices?kind=sale&partner=${cust}`, null, a)).body[p818], 10000);
+    assert.equal((await call('PUT', `/t/${tid}/orders/${s9.id}`, { no: 'SO-A-77' }, a)).status, 400);
+    assert.equal((await call('PUT', `/t/${tid}/orders/${s9.id}`, { no: 'SO-B-1', tax_type: 'none' }, a)).body.totals.total, 11000);
+    // 반품서: 판매서와 연결, 반품 가능 수량 검사, 입고하면 판매서 반품 수량도 올라감, 내역 삭제 시 되돌림
+    await call('POST', `/t/${tid}/orders/${s8.id}/fulfill`, { location_id: loc1, items: [{ item_id: s8.items[0].id, qty: 2 }] }, a);
+    const rtBody = (qty) => ({ kind: 'return', status: 'open', ref_order_id: s8.id, partner_id: cust, disc_type: 'pct', tax_type: 'excl',
+      items: [{ product_id: p818, qty, unit_price: 10000, discount: 10, tax_rate: 10, ref_item_id: s8.items[0].id }] });
+    assert.equal((await call('POST', `/t/${tid}/orders`, rtBody(3), b)).status, 400);
+    const rt = (await call('POST', `/t/${tid}/orders`, rtBody(1), b)).body;
+    assert.deepEqual([rt.no, rt.status, rt.ref_order_no, rt.items[0].ref_item_id], ['RT-0001', 'open', 'SO-A-77', s8.items[0].id]);
+    const rf = (await call('POST', `/t/${tid}/orders/${rt.id}/fulfill`, { location_id: loc1, items: [{ item_id: rt.items[0].id, qty: 1 }] }, b)).body;
+    assert.equal(rf.order.status, 'done');
+    assert.equal((await call('GET', `/t/${tid}/products/${p818}`, null, a)).body.stock[loc1], 19);
+    let s8v = (await call('GET', `/t/${tid}/orders/${s8.id}`, null, a)).body;
+    assert.deepEqual([s8v.items[0].returned_qty, s8v.returns.length, s8v.returns[0].no], [1, 1, 'RT-0001']);
+    const rs2 = (await call('GET', `/t/${tid}/reports/sales?from=${new Date(Date.now() - 864e5).toISOString()}&to=${new Date(Date.now() + 1000).toISOString()}`, null, a)).body;
+    assert.deepEqual([rs2.total.sales, rs2.total.returns], [7500 + 18000, 2500 + 9000]);
+    assert.equal((await call('POST', `/t/${tid}/orders/${rt.id}/return`, { location_id: loc1, items: [{ item_id: rt.items[0].id, qty: 1 }] }, b)).status, 400);
+    await call('DELETE', `/t/${tid}/transactions/${rf.transaction_id}`, null, a);
+    s8v = (await call('GET', `/t/${tid}/orders/${s8.id}`, null, a)).body;
+    assert.equal(s8v.items[0].returned_qty, 0);
+    assert.equal((await call('GET', `/t/${tid}/orders/${rt.id}`, null, a)).body.status, 'open');
+    assert.equal((await call('GET', `/t/${tid}/orders?kind=return`, null, a)).body.length, 1);
+    // 재고 조사: 일부 제품 → 세기(직접 입력·스캔 더하기·목록 밖 제품 추가) → 완료하면 조정 1건
+    const c1 = (await call('POST', `/t/${tid}/products`, { name: '조사1' }, a)).body.id, c2 = (await call('POST', `/t/${tid}/products`, { name: '조사2' }, a)).body.id;
+    const c3 = (await call('POST', `/t/${tid}/products`, { name: '조사3' }, a)).body.id;
+    await call('POST', `/t/${tid}/transactions`, { type: 'in', location_id: loc1, items: [{ product_id: c1, qty: 5 }, { product_id: c2, qty: 3 }] }, a);
+    assert.equal((await call('POST', `/t/${tid}/counts`, { title: '조사', scope: 'some', product_ids: [c1] }, b)).status, 400);
+    let cnt = (await call('POST', `/t/${tid}/counts`, { title: '12월 재고 조사', location_id: loc1, scope: 'some', product_ids: [c1, c2] }, b)).body;
+    assert.deepEqual([cnt.status, cnt.items.length, cnt.items.map((i) => i.expected).join()], ['counting', 2, '5,3']);
+    let ci = (await call('POST', `/t/${tid}/counts/${cnt.id}/items`, { set: [{ product_id: c1, counted: 7 }] }, b)).body;
+    assert.equal(ci.items[0].counted, 7);
+    await call('POST', `/t/${tid}/counts/${cnt.id}/items`, { add: [{ product_id: c2, n: 1 }] }, a);
+    ci = (await call('POST', `/t/${tid}/counts/${cnt.id}/items`, { add: [{ product_id: c2, n: 1 }, { product_id: c3, n: 1 }] }, b)).body;
+    assert.deepEqual(ci.items.map((i) => i.counted).sort().join(), '1,2');
+    assert.equal((await call('POST', `/t/${tid}/counts/${cnt.id}/items`, { set: [{ product_id: c1, counted: -1 }] }, b)).status, 400);
+    assert.equal((await call('GET', `/t/${tid}/counts`, null, a)).body[0].counted_count, 3);
+    cnt = (await call('POST', `/t/${tid}/counts/${cnt.id}/complete`, { uncounted: 'keep' }, b)).body;
+    assert.equal(cnt.status, 'done'); assert.ok(cnt.tx_id);
+    const st = async (pid) => (await call('GET', `/t/${tid}/products/${pid}`, null, a)).body.stock[loc1];
+    assert.deepEqual([await st(c1), await st(c2), await st(c3)], [7, 2, 1]);
+    assert.ok((await call('GET', `/t/${tid}/transactions/${cnt.tx_id}`, null, a)).body.memo.includes('재고 조사'));
+    assert.deepEqual(cnt.items.map((i) => [i.expected, i.counted]).sort().join('|'), '0,1|3,2|5,7');
+    assert.equal((await call('POST', `/t/${tid}/counts/${cnt.id}/items`, { set: [{ product_id: c1, counted: 1 }] }, b)).status, 400);
+    assert.equal((await call('POST', `/t/${tid}/counts/${cnt.id}/complete`, {}, b)).status, 400);
+    const cnt2 = (await call('POST', `/t/${tid}/counts`, { title: '0개로', location_id: loc1, scope: 'some', product_ids: [c1, c2] }, a)).body;
+    await call('POST', `/t/${tid}/counts/${cnt2.id}/items`, { set: [{ product_id: c2, counted: 2 }] }, a);
+    assert.equal((await call('POST', `/t/${tid}/counts/${cnt2.id}/complete`, { uncounted: 'zero' }, a)).body.tx_id > 0, true);
+    assert.deepEqual([await st(c1), await st(c2)], [0, 2]);
+    const cnt3 = (await call('POST', `/t/${tid}/counts`, { title: '취소용', location_id: loc1 }, a)).body;
+    assert.ok(cnt3.items.length >= 3);
+    assert.equal((await call('POST', `/t/${tid}/counts/${cnt3.id}/status`, { action: 'cancel' }, b)).status, 403);
+    assert.equal((await call('POST', `/t/${tid}/counts/${cnt3.id}/status`, { action: 'cancel' }, a)).body.status, 'canceled');
+    assert.equal((await call('DELETE', `/t/${tid}/counts/${cnt3.id}`, null, b)).status, 403);
+    assert.equal((await call('DELETE', `/t/${tid}/counts/${cnt3.id}`, null, a)).status, 200);
     // 로그인 시도 제한: 5번 틀리면 잠김 (맞는 비밀번호도 잠금 동안 거부)
     await call('POST', '/auth/signup', { email: 'lock@x.com', name: 'L', password: 'secret1' });
     for (let i = 0; i < 4; i++) assert.equal((await call('POST', '/auth/login', { email: 'lock@x.com', password: 'nope!!' })).status, 401);

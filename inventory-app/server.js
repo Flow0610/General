@@ -112,6 +112,27 @@ CREATE TABLE IF NOT EXISTS order_items (
   product_id INTEGER, product_name TEXT, qty INTEGER NOT NULL, unit_price REAL DEFAULT 0,
   done_qty INTEGER DEFAULT 0, returned_qty INTEGER DEFAULT 0, sort INTEGER DEFAULT 0);
 `);
+// v8.18: 할인·세금·추가 비용·커스텀 필드, 반품서가 가리키는 판매서
+addColumn('orders', 'disc_type', "TEXT DEFAULT 'pct'"); // pct(%) | amt(금액)
+addColumn('orders', 'tax_type', "TEXT DEFAULT 'none'"); // none | excl(단가에 세금 별도) | incl(단가에 세금 포함)
+addColumn('orders', 'charges', "TEXT DEFAULT '[]'"); // [{ name, amount }] 배송비 등
+addColumn('orders', 'fields', "TEXT DEFAULT '[]'"); // [{ name, value }] 커스텀 필드
+addColumn('orders', 'ref_order_id', 'INTEGER'); // 반품서 → 원래 판매서
+addColumn('order_items', 'discount', 'REAL DEFAULT 0');
+addColumn('order_items', 'tax_rate', 'REAL DEFAULT 0');
+addColumn('order_items', 'ref_item_id', 'INTEGER'); // 반품서 줄 → 판매서 줄
+// 재고 조사: 위치 하나에서 제품을 세고, 끝나면 차이를 '조정' 내역 1건으로 반영
+db.exec(`
+CREATE TABLE IF NOT EXISTS counts (
+  id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  title TEXT NOT NULL, location_id INTEGER, status TEXT NOT NULL DEFAULT 'counting', scope TEXT DEFAULT 'all',
+  memo TEXT DEFAULT '', user_id INTEGER, tx_id INTEGER, created_at TEXT DEFAULT (datetime('now')), done_at TEXT, done_by INTEGER);
+CREATE INDEX IF NOT EXISTS idx_counts_team ON counts(team_id, id);
+CREATE TABLE IF NOT EXISTS count_items (
+  id INTEGER PRIMARY KEY, count_id INTEGER NOT NULL REFERENCES counts(id) ON DELETE CASCADE,
+  product_id INTEGER NOT NULL, counted INTEGER, counted_by INTEGER, counted_at TEXT, before_qty INTEGER,
+  UNIQUE(count_id, product_id));
+`);
 
 // ---------- helpers ----------
 const q = (sql) => db.prepare(sql);
@@ -370,6 +391,8 @@ function deleteTransaction(ctx, id) {
       if (!it.order_item_id) continue;
       const col = t.order_role === 'return' ? 'returned_qty' : 'done_qty';
       run(`UPDATE order_items SET ${col} = MAX(0, ${col} - ?) WHERE id = ?`, it.qty, it.order_item_id);
+      const ref = t.order_role !== 'return' ? one('SELECT ref_item_id FROM order_items WHERE id = ?', it.order_item_id)?.ref_item_id : null;
+      if (ref) run('UPDATE order_items SET returned_qty = MAX(0, returned_qty - ?) WHERE id = ?', it.qty, ref);
     }
     run('DELETE FROM transactions WHERE id = ?', t.id);
     if (t.order_id) refreshOrderStatus(t.order_id);
@@ -1011,7 +1034,28 @@ T('DELETE', '/transactions/:id', (ctx) => { requireRole(ctx, 'manager'); deleteT
 const ORDER_KIND = {
   purchase: { prefix: 'PO', label: '구매', tx: 'in', ret: 'out', doneLabel: '입고' },
   sale: { prefix: 'SO', label: '판매', tx: 'out', ret: 'in', doneLabel: '출고' },
+  return: { prefix: 'RT', label: '반품', tx: 'in', ret: null, doneLabel: '입고' }, // 고객 반품서 (판매서와 연결 가능)
 };
+const r2 = (x) => Math.round(x * 100) / 100;
+// 한 줄 금액: 할인 → (세금 포함이면 공급가 역산) → 세금
+function lineCalc(i, o) {
+  const gross = (i.qty || 0) * (i.unit_price || 0);
+  const disc = Math.min(gross, Math.max(0, o.disc_type === 'amt' ? i.discount || 0 : (gross * (i.discount || 0)) / 100));
+  const after = gross - disc;
+  const rate = o.tax_type === 'none' || !o.tax_type ? 0 : (i.tax_rate || 0) / 100;
+  const supply = o.tax_type === 'incl' ? after / (1 + rate) : after;
+  const tax = o.tax_type === 'incl' ? after - supply : after * rate;
+  return { gross: r2(gross), disc: r2(disc), supply: r2(supply), tax: r2(tax), total: r2(supply + tax) };
+}
+const parseJSONList = (v) => { try { const a = JSON.parse(v || '[]'); return Array.isArray(a) ? a : []; } catch { return []; } };
+function orderTotals(o, items) {
+  const t = { gross: 0, disc: 0, supply: 0, tax: 0, subtotal: 0, charges: 0, total: 0 };
+  for (const i of items) { const c = lineCalc(i, o); t.gross += c.gross; t.disc += c.disc; t.supply += c.supply; t.tax += c.tax; t.subtotal += c.total; }
+  t.charges = parseJSONList(o.charges).reduce((a, c) => a + num(c.amount), 0);
+  t.total = t.subtotal + t.charges;
+  for (const k of Object.keys(t)) t[k] = r2(t[k]);
+  return t;
+}
 const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) && !isNaN(new Date(v));
 function refreshOrderStatus(id) {
   const o = one('SELECT * FROM orders WHERE id = ?', id);
@@ -1020,10 +1064,23 @@ function refreshOrderStatus(id) {
   const status = o.closed ? 'done' : t.done <= 0 ? 'open' : t.done >= t.qty ? 'done' : 'partial';
   if (status !== o.status) run("UPDATE orders SET status = ?, updated_at = datetime('now') WHERE id = ?", status, id);
 }
+function orderNoTaken(teamId, kind, no, exceptId = 0) {
+  return !!one('SELECT id FROM orders WHERE team_id = ? AND kind = ? AND no = ? AND id != ?', teamId, kind, no, exceptId);
+}
 function nextOrderNo(teamId, kind) {
   const nos = all('SELECT no FROM orders WHERE team_id = ? AND kind = ?', teamId, kind);
-  const max = nos.reduce((m, r) => Math.max(m, int(String(r.no).replace(/^\D+-?/, ''))), 0);
-  return `${ORDER_KIND[kind].prefix}-${String(max + 1).padStart(4, '0')}`;
+  const pre = ORDER_KIND[kind].prefix + '-';
+  const max = nos.reduce((m, r) => (String(r.no).startsWith(pre) && /^\d+$/.test(String(r.no).slice(pre.length)) ? Math.max(m, int(String(r.no).slice(pre.length))) : m), 0);
+  let n = max + 1, no;
+  do { no = `${pre}${String(n++).padStart(4, '0')}`; } while (orderNoTaken(teamId, kind, no));
+  return no;
+}
+function refSaleOrder(ctx, v) {
+  if (!v) return null;
+  const r = one("SELECT * FROM orders WHERE id = ? AND team_id = ? AND kind = 'sale'", int(v), ctx.teamId);
+  if (!r) fail(400, '연결할 판매서를 찾을 수 없습니다.');
+  r.items = all('SELECT * FROM order_items WHERE order_id = ?', r.id);
+  return r;
 }
 function teamOrder(teamId, id) {
   const o = one('SELECT * FROM orders WHERE id = ? AND team_id = ?', int(id), teamId);
@@ -1043,10 +1100,18 @@ function getOrder(teamId, id) {
       (SELECT SUM(qty) FROM tx_items WHERE tx_id = t.id) AS total_qty
     FROM transactions t LEFT JOIN locations l ON l.id = t.location_id LEFT JOIN users u ON u.id = t.user_id
     WHERE t.order_id = ? ORDER BY t.date, t.id`, o.id);
-  o.amount = o.items.reduce((a, i) => a + i.qty * i.unit_price, 0);
+  o.charges = parseJSONList(o.charges); o.fields = parseJSONList(o.fields);
+  for (const i of o.items) i.calc = lineCalc(i, o);
+  o.totals = orderTotals({ ...o, charges: JSON.stringify(o.charges) }, o.items);
+  o.amount = o.totals.total;
+  if (o.kind === 'return' && o.ref_order_id) o.ref_order_no = one('SELECT no FROM orders WHERE id = ?', o.ref_order_id)?.no || null;
+  if (o.kind === 'sale') {
+    o.returns = all("SELECT id, no, status, order_date FROM orders WHERE kind = 'return' AND ref_order_id = ? ORDER BY id", o.id);
+    for (const r of o.returns) r.qty = one('SELECT COALESCE(SUM(qty), 0) AS q FROM order_items WHERE order_id = ?', r.id).q;
+  }
   return o;
 }
-function orderItemsInput(ctx, items, existing = []) {
+function orderItemsInput(ctx, items, existing = [], opt = {}) {
   if (!Array.isArray(items) || !items.length) fail(400, '제품을 추가하세요.');
   const byId = new Map(existing.map((i) => [i.id, i]));
   const seen = new Set();
@@ -1063,11 +1128,25 @@ function orderItemsInput(ctx, items, existing = []) {
     const qty = int(it.qty);
     if (qty <= 0) fail(400, `수량을 확인하세요: ${name}`);
     if (num(it.unit_price) < 0) fail(400, `단가는 0 이상으로 입력하세요: ${name}`);
+    const discount = Math.max(0, num(it.discount)), taxRate = Math.max(0, num(it.tax_rate));
+    if (num(it.discount) < 0) fail(400, `할인은 0 이상으로 입력하세요: ${name}`);
+    if (opt.disc_type !== 'amt' && discount > 100) fail(400, `할인율은 100% 이하로 입력하세요: ${name}`);
+    if (opt.disc_type === 'amt' && discount > qty * Math.max(0, num(it.unit_price)) + 1e-9) fail(400, `할인 금액이 금액보다 큽니다: ${name}`);
+    if (taxRate > 100) fail(400, `세율은 100% 이하로 입력하세요: ${name}`);
+    let refItem = null;
+    if (opt.ref && it.ref_item_id) {
+      refItem = opt.ref.items.find((x) => x.id === int(it.ref_item_id));
+      if (!refItem || refItem.product_id !== pid) fail(400, `판매서에 없는 제품입니다: ${name}`);
+      // 이 반품서에서 이미 입고된 만큼은 판매서 반품 수량에 들어가 있으니 다시 더해서 비교
+      const can = refItem.done_qty - refItem.returned_qty + (ex && ex.ref_item_id === refItem.id ? ex.done_qty : 0);
+      if (qty > can) fail(400, `반품할 수 있는 수량(${Math.max(0, can)})을 넘었습니다: ${name}`);
+    }
     if (ex) {
       if (ex.product_id !== pid && (ex.done_qty || ex.returned_qty)) fail(400, `처리된 수량이 있는 항목의 제품은 바꿀 수 없습니다: ${ex.product_name}`);
       if (qty < ex.done_qty) fail(400, `이미 처리된 수량(${ex.done_qty})보다 적게 줄일 수 없습니다: ${name}`);
     }
-    return { id: ex ? ex.id : null, product_id: pid, product_name: name, qty, unit_price: Math.max(0, num(it.unit_price)), sort: idx };
+    return { id: ex ? ex.id : null, product_id: pid, product_name: name, qty, unit_price: Math.max(0, num(it.unit_price)), sort: idx,
+      discount, tax_rate: taxRate, ref_item_id: refItem ? refItem.id : ex ? ex.ref_item_id || null : null };
   });
   for (const ex of existing) {
     if ((ex.done_qty || ex.returned_qty) && !out.some((i) => i.id === ex.id)) fail(400, `처리된 수량이 있는 항목은 삭제할 수 없습니다: ${ex.product_name}`);
@@ -1078,9 +1157,24 @@ function saveOrderItems(orderId, items, existing = []) {
   const keep = new Set(items.filter((i) => i.id).map((i) => i.id));
   for (const ex of existing) if (!keep.has(ex.id)) run('DELETE FROM order_items WHERE id = ?', ex.id);
   for (const i of items) {
-    if (i.id) run('UPDATE order_items SET product_id = ?, product_name = ?, qty = ?, unit_price = ?, sort = ? WHERE id = ?', i.product_id, i.product_name, i.qty, i.unit_price, i.sort, i.id);
-    else run('INSERT INTO order_items (order_id, product_id, product_name, qty, unit_price, sort) VALUES (?, ?, ?, ?, ?, ?)', orderId, i.product_id, i.product_name, i.qty, i.unit_price, i.sort);
+    if (i.id) run('UPDATE order_items SET product_id = ?, product_name = ?, qty = ?, unit_price = ?, sort = ?, discount = ?, tax_rate = ?, ref_item_id = ? WHERE id = ?',
+      i.product_id, i.product_name, i.qty, i.unit_price, i.sort, i.discount, i.tax_rate, i.ref_item_id, i.id);
+    else run('INSERT INTO order_items (order_id, product_id, product_name, qty, unit_price, sort, discount, tax_rate, ref_item_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      orderId, i.product_id, i.product_name, i.qty, i.unit_price, i.sort, i.discount, i.tax_rate, i.ref_item_id);
   }
+}
+// 주문서 머리 부분 입력: 할인 방식·세금 방식·추가 비용·커스텀 필드·번호
+function orderHeadInput(ctx, b, kind, o = null) {
+  const disc_type = b.disc_type === undefined ? o?.disc_type || 'pct' : b.disc_type === 'amt' ? 'amt' : 'pct';
+  const tax_type = b.tax_type === undefined ? o?.tax_type || 'none' : ['excl', 'incl'].includes(b.tax_type) ? b.tax_type : 'none';
+  const list = (v, max) => { if (v !== undefined && !Array.isArray(v)) fail(400, '입력 형식이 올바르지 않습니다.'); if ((v || []).length > max) fail(400, `최대 ${max}개까지 넣을 수 있습니다.`); return v || []; };
+  const charges = b.charges === undefined ? o?.charges || '[]' : JSON.stringify(list(b.charges, 20).map((c) => ({ name: str(c.name, 60), amount: r2(num(c.amount)) })).filter((c) => c.name || c.amount));
+  if (b.charges && JSON.parse(charges).some((c) => !c.name)) fail(400, '추가 비용의 이름을 입력하세요.');
+  const fields = b.fields === undefined ? o?.fields || '[]' : JSON.stringify(list(b.fields, 20).map((f) => ({ name: str(f.name, 40), value: str(f.value, 200) })).filter((f) => f.name || f.value));
+  if (b.fields && JSON.parse(fields).some((f) => !f.name)) fail(400, '커스텀 필드의 이름을 입력하세요.');
+  let no = b.no === undefined ? o?.no : str(b.no, 40);
+  if (no && orderNoTaken(ctx.teamId, kind, no, o?.id || 0)) fail(400, `이미 쓰고 있는 번호입니다: ${no}`);
+  return { disc_type, tax_type, charges, fields, no: no || null };
 }
 function orderPartner(ctx, v) {
   if (!v) return null;
@@ -1096,6 +1190,8 @@ T('GET', '/orders', (ctx) => {
   const where = ['o.team_id = ?', 'o.kind = ?']; const args = [ctx.teamId, kind];
   if (qs.get('status')) { where.push('o.status = ?'); args.push(qs.get('status')); }
   if (qs.get('partner')) { where.push('o.partner_id = ?'); args.push(int(qs.get('partner'))); }
+  if (qs.get('user')) { where.push('o.user_id = ?'); args.push(int(qs.get('user'))); }
+  if (qs.get('ref')) { where.push('o.ref_order_id = ?'); args.push(int(qs.get('ref'))); }
   if (qs.get('from')) { where.push('o.order_date >= ?'); args.push(qs.get('from')); }
   if (qs.get('to')) { where.push('o.order_date <= ?'); args.push(qs.get('to')); }
   if (qs.get('q')) {
@@ -1103,15 +1199,31 @@ T('GET', '/orders', (ctx) => {
     where.push('(o.no LIKE ? OR p.name LIKE ? OR o.memo LIKE ? OR EXISTS (SELECT 1 FROM order_items x WHERE x.order_id = o.id AND x.product_name LIKE ?))');
     args.push(like, like, like, like);
   }
-  return all(`SELECT o.*, p.name AS partner_name, u.name AS user_name,
+  const rows = all(`SELECT o.*, p.name AS partner_name, u.name AS user_name,
       (SELECT COUNT(*) FROM order_items WHERE order_id = o.id) AS item_count,
       (SELECT COALESCE(SUM(qty), 0) FROM order_items WHERE order_id = o.id) AS total_qty,
       (SELECT COALESCE(SUM(done_qty), 0) FROM order_items WHERE order_id = o.id) AS done_qty,
       (SELECT COALESCE(SUM(returned_qty), 0) FROM order_items WHERE order_id = o.id) AS returned_qty,
-      (SELECT COALESCE(SUM(qty * unit_price), 0) FROM order_items WHERE order_id = o.id) AS amount,
-      (SELECT GROUP_CONCAT(product_name, ', ') FROM (SELECT product_name FROM order_items WHERE order_id = o.id ORDER BY sort, id LIMIT 3)) AS product_names
-    FROM orders o LEFT JOIN partners p ON p.id = o.partner_id LEFT JOIN users u ON u.id = o.user_id
-    WHERE ${where.join(' AND ')} ORDER BY o.order_date DESC, o.id DESC LIMIT 1000`, ...args);
+      (SELECT GROUP_CONCAT(product_name, ', ') FROM (SELECT product_name FROM order_items WHERE order_id = o.id ORDER BY sort, id LIMIT 3)) AS product_names,
+      r.no AS ref_order_no
+    FROM orders o LEFT JOIN partners p ON p.id = o.partner_id LEFT JOIN users u ON u.id = o.user_id LEFT JOIN orders r ON r.id = o.ref_order_id
+    WHERE ${where.join(' AND ')} ORDER BY o.order_date DESC, o.id DESC LIMIT 2000`, ...args);
+  const byOrder = new Map();
+  for (const i of all(`SELECT i.order_id, i.qty, i.unit_price, i.discount, i.tax_rate FROM order_items i JOIN orders o ON o.id = i.order_id
+    WHERE o.team_id = ? AND o.kind = ?`, ctx.teamId, kind)) (byOrder.get(i.order_id) || byOrder.set(i.order_id, []).get(i.order_id)).push(i);
+  for (const o of rows) { o.amount = orderTotals(o, byOrder.get(o.id) || []).total; o.fields = parseJSONList(o.fields); delete o.charges; }
+  return rows;
+});
+// 거래처별 최근 단가 (가격 기준 '최근 거래 단가'): { product_id: unit_price }
+T('GET', '/order-prices', (ctx) => {
+  const kind = ctx.query.get('kind'), partner = int(ctx.query.get('partner'));
+  if (!ORDER_KIND[kind]) fail(400, '잘못된 유형입니다.');
+  const out = {};
+  for (const r of all(`SELECT i.product_id, i.unit_price FROM order_items i JOIN orders o ON o.id = i.order_id
+    WHERE o.team_id = ? AND o.kind = ? AND o.partner_id = ? AND o.status != 'canceled' ORDER BY o.order_date DESC, o.id DESC, i.id`, ctx.teamId, kind, partner)) {
+    if (!(r.product_id in out)) out[r.product_id] = r.unit_price;
+  }
+  return out;
 });
 T('GET', '/orders/:id', (ctx) => getOrder(ctx.teamId, ctx.params.id));
 T('POST', '/orders', (ctx) => {
@@ -1122,10 +1234,14 @@ T('POST', '/orders', (ctx) => {
   if (b.due_date && !isDay(b.due_date)) fail(400, '예정일을 확인하세요.');
   const status = b.status === 'open' ? 'open' : 'draft';
   const partnerId = orderPartner(ctx, b.partner_id);
-  const items = orderItemsInput(ctx, b.items);
+  const head = orderHeadInput(ctx, b, b.kind);
+  const ref = b.kind === 'return' ? refSaleOrder(ctx, b.ref_order_id) : null;
+  const items = orderItemsInput(ctx, b.items, [], { disc_type: head.disc_type, ref });
   return tx(() => {
-    const r = run(`INSERT INTO orders (team_id, kind, no, status, partner_id, order_date, due_date, memo, user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ctx.teamId, b.kind, nextOrderNo(ctx.teamId, b.kind), status, partnerId, orderDate, b.due_date || null, str(b.memo, 2000), ctx.user.id);
+    const r = run(`INSERT INTO orders (team_id, kind, no, status, partner_id, order_date, due_date, memo, user_id, disc_type, tax_type, charges, fields, ref_order_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ctx.teamId, b.kind, head.no || nextOrderNo(ctx.teamId, b.kind), status, partnerId, orderDate, b.due_date || null, str(b.memo, 2000), ctx.user.id,
+      head.disc_type, head.tax_type, head.charges, head.fields, ref ? ref.id : null);
     const id = Number(r.lastInsertRowid);
     saveOrderItems(id, items);
     return getOrder(ctx.teamId, id);
@@ -1141,11 +1257,13 @@ T('PUT', '/orders/:id', (ctx) => {
   if (due && !isDay(due)) fail(400, '예정일을 확인하세요.');
   const partnerId = b.partner_id === undefined ? o.partner_id : orderPartner(ctx, b.partner_id);
   const existing = all('SELECT * FROM order_items WHERE order_id = ?', o.id);
-  const items = b.items ? orderItemsInput(ctx, b.items, existing) : null;
+  const head = orderHeadInput(ctx, b, o.kind, o);
+  const ref = o.kind === 'return' && o.ref_order_id ? refSaleOrder(ctx, o.ref_order_id) : null;
+  const items = b.items ? orderItemsInput(ctx, b.items, existing, { disc_type: head.disc_type, ref }) : null;
   const status = o.status === 'draft' && b.status === 'open' ? 'open' : o.status;
   return tx(() => {
-    run(`UPDATE orders SET partner_id = ?, order_date = ?, due_date = ?, memo = ?, status = ?, updated_at = datetime('now') WHERE id = ?`,
-      partnerId, orderDate, due, b.memo === undefined ? o.memo : str(b.memo, 2000), status, o.id);
+    run(`UPDATE orders SET partner_id = ?, order_date = ?, due_date = ?, memo = ?, status = ?, no = ?, disc_type = ?, tax_type = ?, charges = ?, fields = ?, updated_at = datetime('now') WHERE id = ?`,
+      partnerId, orderDate, due, b.memo === undefined ? o.memo : str(b.memo, 2000), status, head.no || o.no, head.disc_type, head.tax_type, head.charges, head.fields, o.id);
     if (items) saveOrderItems(o.id, items, existing);
     refreshOrderStatus(o.id);
     return getOrder(ctx.teamId, o.id);
@@ -1160,6 +1278,7 @@ function orderMovement(ctx, role) {
     fail(400, o.status === 'draft' ? `임시 저장 상태입니다. 먼저 주문을 확정하세요.` : `${K.doneLabel}할 수 없는 상태입니다.`);
   }
   if (role === 'return' && ['draft', 'canceled'].includes(o.status)) fail(400, '반품할 수 없는 상태입니다.');
+  if (role === 'return' && o.kind === 'return') fail(400, '반품서는 다시 반품할 수 없습니다.');
   const existing = new Map(all('SELECT * FROM order_items WHERE order_id = ?', o.id).map((i) => [i.id, i]));
   if ((Array.isArray(b.items) ? b.items : []).some((x) => !Number.isInteger(Number(x.qty)) || Number(x.qty) < 0)) fail(400, '수량은 0 이상의 정수로 입력하세요.');
   const picks = (Array.isArray(b.items) ? b.items : []).map((x) => ({ item: existing.get(int(x.item_id)), qty: int(x.qty) })).filter((x) => x.qty > 0);
@@ -1169,6 +1288,10 @@ function orderMovement(ctx, role) {
     if (!item.product_id || !one('SELECT id FROM products WHERE id = ?', item.product_id)) fail(400, `삭제된 제품입니다: ${item.product_name}`);
     const max = role === 'fulfill' ? item.qty - item.done_qty : item.done_qty - item.returned_qty;
     if (qty > max) fail(400, `${role === 'fulfill' ? `남은 ${K.doneLabel} 수량` : '반품 가능 수량'}(${Math.max(0, max)})을 초과했습니다: ${item.product_name}`);
+    if (o.kind === 'return' && item.ref_item_id) {
+      const ri = one('SELECT * FROM order_items WHERE id = ?', item.ref_item_id);
+      if (ri && qty > ri.done_qty - ri.returned_qty) fail(400, `판매서에서 반품할 수 있는 수량(${Math.max(0, ri.done_qty - ri.returned_qty)})을 넘었습니다: ${item.product_name}`);
+    }
   }
   const type = role === 'fulfill' ? K.tx : K.ret;
   const label = role === 'fulfill' ? `${K.label} ${K.doneLabel}` : `${K.label} 반품`;
@@ -1180,6 +1303,7 @@ function orderMovement(ctx, role) {
     }, { order_id: o.id, role, items: Object.fromEntries(picks.map((x) => [x.item.product_id, x.item.id])) });
     const col = role === 'fulfill' ? 'done_qty' : 'returned_qty';
     for (const x of picks) run(`UPDATE order_items SET ${col} = ${col} + ? WHERE id = ?`, x.qty, x.item.id);
+    if (o.kind === 'return') for (const x of picks) if (x.item.ref_item_id) run('UPDATE order_items SET returned_qty = returned_qty + ? WHERE id = ?', x.qty, x.item.ref_item_id);
     refreshOrderStatus(o.id);
     return { order: getOrder(ctx.teamId, o.id), transaction_id: t.id };
   });
@@ -1219,16 +1343,139 @@ T('DELETE', '/orders/:id', (ctx) => {
   if (one('SELECT id FROM transactions WHERE order_id = ? LIMIT 1', o.id)) {
     fail(400, `${ORDER_KIND[o.kind].doneLabel}·반품 내역이 있는 주문서는 삭제할 수 없습니다. 히스토리에서 해당 내역을 먼저 삭제하세요.`);
   }
+  if (one("SELECT id FROM orders WHERE kind = 'return' AND ref_order_id = ? LIMIT 1", o.id)) fail(400, '이 판매서와 연결된 반품서가 있어 삭제할 수 없습니다. 반품서를 먼저 삭제하세요.');
   run('DELETE FROM orders WHERE id = ?', o.id);
   return { ok: true };
 });
+
+// ---------- 재고 조사 ----------
+function teamCount(teamId, id) {
+  const c = one('SELECT * FROM counts WHERE id = ? AND team_id = ?', int(id), teamId);
+  if (!c) fail(404, '재고 조사를 찾을 수 없습니다.');
+  return c;
+}
+function countItemsOut(c, where = '', args = []) {
+  const live = c.status === 'counting';
+  const stock = live ? new Map(all('SELECT product_id, qty FROM stock WHERE location_id = ?', c.location_id).map((r) => [r.product_id, r.qty])) : null;
+  return all(`SELECT ci.id, ci.product_id, ci.counted, ci.counted_at, ci.before_qty, u.name AS counted_by_name, p.name, p.sku, p.barcode
+    FROM count_items ci LEFT JOIN products p ON p.id = ci.product_id LEFT JOIN users u ON u.id = ci.counted_by
+    WHERE ci.count_id = ? ${where} ORDER BY p.name COLLATE NOCASE, ci.id`, c.id, ...args)
+    .map((i) => ({ ...i, deleted: !i.name, expected: live ? stock.get(i.product_id) || 0 : i.before_qty }));
+}
+function getCount(teamId, id) {
+  const c = one(`SELECT c.*, l.name AS location_name, u.name AS user_name, d.name AS done_by_name FROM counts c
+    LEFT JOIN locations l ON l.id = c.location_id LEFT JOIN users u ON u.id = c.user_id LEFT JOIN users d ON d.id = c.done_by
+    WHERE c.id = ? AND c.team_id = ?`, int(id), teamId);
+  if (!c) fail(404, '재고 조사를 찾을 수 없습니다.');
+  c.items = countItemsOut(c);
+  return c;
+}
+T('GET', '/counts', (ctx) => all(`SELECT c.*, l.name AS location_name, u.name AS user_name,
+    (SELECT COUNT(*) FROM count_items WHERE count_id = c.id) AS item_count,
+    (SELECT COUNT(*) FROM count_items WHERE count_id = c.id AND counted IS NOT NULL) AS counted_count
+  FROM counts c LEFT JOIN locations l ON l.id = c.location_id LEFT JOIN users u ON u.id = c.user_id
+  WHERE c.team_id = ? ORDER BY c.id DESC LIMIT 500`, ctx.teamId));
+T('GET', '/counts/:id', (ctx) => getCount(ctx.teamId, ctx.params.id));
+T('POST', '/counts', (ctx) => {
+  const b = ctx.body;
+  const title = str(b.title, 100);
+  if (!title) fail(400, '제목을 입력하세요.');
+  if (!b.location_id) fail(400, '재고 조사를 할 위치를 선택하세요.');
+  const loc = teamLocation(ctx.teamId, b.location_id);
+  const scope = b.scope === 'some' ? 'some' : 'all';
+  let pids;
+  if (scope === 'all') pids = all('SELECT id FROM products WHERE team_id = ?', ctx.teamId).map((r) => r.id);
+  else {
+    if (!Array.isArray(b.product_ids) || !b.product_ids.length) fail(400, '조사할 제품을 고르세요.');
+    const mine = new Set(all('SELECT id FROM products WHERE team_id = ?', ctx.teamId).map((r) => r.id));
+    pids = [...new Set(b.product_ids.map(int))].filter((id) => mine.has(id));
+    if (!pids.length) fail(400, '조사할 제품을 고르세요.');
+  }
+  if (!pids.length) fail(400, '등록된 제품이 없습니다. 제품을 먼저 추가하세요.');
+  return tx(() => {
+    const r = run('INSERT INTO counts (team_id, title, location_id, scope, memo, user_id) VALUES (?, ?, ?, ?, ?, ?)', ctx.teamId, title, loc.id, scope, str(b.memo, 2000), ctx.user.id);
+    const id = Number(r.lastInsertRowid);
+    for (const pid of pids) run('INSERT INTO count_items (count_id, product_id) VALUES (?, ?)', id, pid);
+    return getCount(ctx.teamId, id);
+  });
+});
+T('PUT', '/counts/:id', (ctx) => {
+  const c = teamCount(ctx.teamId, ctx.params.id);
+  const title = ctx.body.title === undefined ? c.title : str(ctx.body.title, 100);
+  if (!title) fail(400, '제목을 입력하세요.');
+  run('UPDATE counts SET title = ?, memo = ? WHERE id = ?', title, ctx.body.memo === undefined ? c.memo : str(ctx.body.memo, 2000), c.id);
+  return getCount(ctx.teamId, c.id);
+});
+// 센 수량 저장: set = [{ product_id, counted(정수 또는 null=안 셈) }], add = [{ product_id, n }] (스캔: 여러 명이 동시에 세도 더해짐)
+T('POST', '/counts/:id/items', (ctx) => {
+  const c = teamCount(ctx.teamId, ctx.params.id);
+  if (c.status !== 'counting') fail(400, c.status === 'done' ? '이미 완료된 재고 조사입니다.' : '취소된 재고 조사입니다.');
+  const set = Array.isArray(ctx.body.set) ? ctx.body.set : [], add = Array.isArray(ctx.body.add) ? ctx.body.add : [];
+  if (set.length + add.length > 5000) fail(400, '한 번에 너무 많이 보냈습니다.');
+  const touched = new Set();
+  const ensure = (pid) => {
+    if (!one('SELECT id FROM products WHERE id = ? AND team_id = ?', pid, ctx.teamId)) fail(400, '존재하지 않는 제품입니다.');
+    run('INSERT OR IGNORE INTO count_items (count_id, product_id) VALUES (?, ?)', c.id, pid);
+  };
+  tx(() => {
+    for (const x of set) {
+      const pid = int(x.product_id);
+      if (x.counted !== null && x.counted !== '' && (!Number.isInteger(Number(x.counted)) || Number(x.counted) < 0 || Number(x.counted) > 1e9)) fail(400, '센 수량은 0 이상의 정수로 입력하세요.');
+      ensure(pid);
+      const v = x.counted === null || x.counted === '' ? null : int(x.counted);
+      run("UPDATE count_items SET counted = ?, counted_by = ?, counted_at = CASE WHEN ? IS NULL THEN NULL ELSE datetime('now') END WHERE count_id = ? AND product_id = ?", v, v === null ? null : ctx.user.id, v, c.id, pid);
+      touched.add(pid);
+    }
+    for (const x of add) {
+      const pid = int(x.product_id), n = int(x.n || 1);
+      if (n < -1e6 || n > 1e6) fail(400, '수량을 확인하세요.');
+      ensure(pid);
+      run("UPDATE count_items SET counted = MAX(0, COALESCE(counted, 0) + ?), counted_by = ?, counted_at = datetime('now') WHERE count_id = ? AND product_id = ?", n, ctx.user.id, c.id, pid);
+      touched.add(pid);
+    }
+  });
+  const ids = [...touched];
+  return { items: ids.length ? countItemsOut(c, `AND ci.product_id IN (${ids.map(() => '?').join(',')})`, ids) : [] };
+});
+// 완료: 센 수량과 지금 재고가 다른 제품을 '조정' 1건으로 반영. uncounted: keep(그대로) | zero(0개로)
+T('POST', '/counts/:id/complete', (ctx) => {
+  const c = teamCount(ctx.teamId, ctx.params.id);
+  if (c.status !== 'counting') fail(400, '진행 중인 재고 조사만 완료할 수 있습니다.');
+  const zero = ctx.body.uncounted === 'zero';
+  if (!one('SELECT id FROM locations WHERE id = ? AND team_id = ?', c.location_id, ctx.teamId)) fail(400, '조사하던 위치가 삭제되어 반영할 수 없습니다.');
+  return tx(() => {
+    const items = all('SELECT ci.* FROM count_items ci JOIN products p ON p.id = ci.product_id WHERE ci.count_id = ?', c.id);
+    const adj = [];
+    for (const i of items) {
+      const before = getQty(i.product_id, c.location_id);
+      const target = i.counted ?? (zero ? 0 : null);
+      if (zero && i.counted === null) run("UPDATE count_items SET counted = 0, counted_at = datetime('now') WHERE id = ?", i.id);
+      run('UPDATE count_items SET before_qty = ? WHERE id = ?', before, i.id);
+      if (target !== null && target !== before) adj.push({ product_id: i.product_id, qty: target });
+    }
+    let txId = null;
+    if (adj.length) txId = createTransaction(ctx, { type: 'adjust', location_id: c.location_id, memo: `재고 조사: ${c.title}`, items: adj, allow_negative: true }).id;
+    run("UPDATE counts SET status = 'done', tx_id = ?, done_at = datetime('now'), done_by = ? WHERE id = ?", txId, ctx.user.id, c.id);
+    return getCount(ctx.teamId, c.id);
+  });
+});
+T('POST', '/counts/:id/status', (ctx) => {
+  const c = teamCount(ctx.teamId, ctx.params.id);
+  const a = ctx.body.action;
+  if (c.user_id !== ctx.user.id && ROLE_RANK[ctx.role] < ROLE_RANK.manager) fail(403, '다른 사람이 시작한 재고 조사는 관리자만 취소하거나 다시 열 수 있습니다.');
+  if (a === 'cancel') { if (c.status !== 'counting') fail(400, '진행 중인 재고 조사만 취소할 수 있습니다.'); run("UPDATE counts SET status = 'canceled' WHERE id = ?", c.id); }
+  else if (a === 'reopen') { if (c.status !== 'canceled') fail(400, '취소된 재고 조사만 다시 열 수 있습니다.'); run("UPDATE counts SET status = 'counting' WHERE id = ?", c.id); }
+  else fail(400, '잘못된 요청입니다.');
+  return getCount(ctx.teamId, c.id);
+});
+T('DELETE', '/counts/:id', (ctx) => { requireRole(ctx, 'manager'); const c = teamCount(ctx.teamId, ctx.params.id); run('DELETE FROM counts WHERE id = ?', c.id); return { ok: true }; });
 
 // 매출 분석: 판매서에서 출고(+)/반품(-)된 수량 × 판매 단가, 원가는 제품 구매가 기준
 T('GET', '/reports/sales', (ctx) => {
   const from = new Date(ctx.query.get('from')), to = new Date(ctx.query.get('to'));
   if (isNaN(from) || isNaN(to) || to < from) fail(400, '기간을 확인하세요.');
   const rows = all(`SELECT o.kind, t.order_role AS role, t.date, t.partner_id, pa.name AS partner_name, i.product_id, i.product_name, i.qty,
-      oi.unit_price, pr.cost, pr.sku
+      oi.unit_price, oi.qty AS oqty, oi.discount, oi.tax_rate, o.disc_type, o.tax_type, pr.cost, pr.sku
     FROM tx_items i JOIN transactions t ON t.id = i.tx_id JOIN orders o ON o.id = t.order_id
     LEFT JOIN order_items oi ON oi.id = i.order_item_id LEFT JOIN products pr ON pr.id = i.product_id
     LEFT JOIN partners pa ON pa.id = t.partner_id
@@ -1236,13 +1483,14 @@ T('GET', '/reports/sales', (ctx) => {
   const total = { sales: 0, returns: 0, net: 0, cost: 0, profit: 0, qty: 0, purchase: 0, purchase_qty: 0 };
   const byProduct = {}, byPartner = {}, daily = {};
   for (const r of rows) {
-    const price = r.unit_price || 0;
+    // 한 개당 공급가(할인 뺌, 세금 뺌)
+    const price = r.oqty ? lineCalc({ qty: r.oqty, unit_price: r.unit_price || 0, discount: r.discount, tax_rate: r.tax_rate }, r).supply / r.oqty : r.unit_price || 0;
     if (r.kind === 'purchase') {
       const s = r.role === 'return' ? -1 : 1;
       total.purchase += s * r.qty * price; total.purchase_qty += s * r.qty;
       continue;
     }
-    const s = r.role === 'return' ? -1 : 1;
+    const s = r.role === 'return' || r.kind === 'return' ? -1 : 1;
     const amt = s * r.qty * price, cost = s * r.qty * (r.cost || 0);
     if (s > 0) total.sales += amt; else total.returns -= amt;
     total.net += amt; total.cost += cost; total.qty += s * r.qty;
