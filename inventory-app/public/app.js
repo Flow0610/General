@@ -494,18 +494,25 @@ function newTeamModal() {
 }
 
 // ---------------- shell ----------------
+// 사이드 메뉴: 자주 쓰는 것 → 구역별(재고 기록·구매·판매·분석·관리). section은 작은 회색 구역 이름.
 const NAV = [
   { id: 'home', label: '홈', icon: 'home' },
   { id: 'inventory', label: '제품 목록', icon: 'list' },
+  { id: 'history', label: '히스토리', icon: 'history' },
+  { section: '재고 기록' },
   { id: 'in', label: '입고', icon: 'in' },
   { id: 'out', label: '출고', icon: 'out' },
   { id: 'move', label: '이동', icon: 'move' },
   { id: 'adjust', label: '조정', icon: 'adjust' },
-  { id: 'history', label: '히스토리', icon: 'history' },
-  { group: 'orders', label: '구매 & 판매', icon: 'cart', children: [{ id: 'purchases', label: '구매' }, { id: 'sales', label: '판매' }] },
-  { group: 'barcode', label: '바코드 인쇄', icon: 'barcode', children: [{ id: 'labels', label: '제품' }] },
-  { group: 'extras', label: '추가기능', icon: 'plus', children: [{ id: 'lowstock', label: '재고 부족 알림' }] },
-  { group: 'analytics', label: '분석', icon: 'chart', children: [{ id: 'summary', label: '입출고 요약' }, { id: 'salesreport', label: '매출 분석' }, { id: 'past', label: '과거 수량 조회' }, { id: 'stockanalysis', label: '재고 분석' }, { id: 'analytics', label: '대시보드' }] },
+  { section: '구매·판매' },
+  { id: 'purchases', label: '구매 (발주서)', icon: 'cart' },
+  { id: 'sales', label: '판매 (판매서)', icon: 'doc' },
+  { section: '분석' },
+  { id: 'analytics', label: '대시보드', icon: 'chart' },
+  { group: 'analytics', label: '리포트', icon: 'calendar', children: [{ id: 'summary', label: '입출고 요약' }, { id: 'salesreport', label: '매출 분석' }, { id: 'past', label: '과거 수량 조회' }, { id: 'stockanalysis', label: '재고 분석' }] },
+  { id: 'lowstock', label: '재고 부족 알림', icon: 'alert' },
+  { section: '관리' },
+  { id: 'labels', label: '바코드 인쇄', icon: 'barcode' },
   { group: 'data', label: '데이터 관리', icon: 'data', children: [{ id: 'products', label: '제품' }, { id: 'locations', label: '위치' }, { id: 'attributes', label: '속성' }, { id: 'partners', label: '거래처' }] },
   { group: 'settings', label: '설정', icon: 'settings', children: [{ id: 'team', label: '팀 설정' }, { id: 'members', label: '멤버 설정' }] },
 ];
@@ -534,6 +541,7 @@ function renderShell(page, sub = '') {
   }
   const nav = NAV.map((n) => (n.group ? { ...n, children: n.children.filter((c) => !NAV_MIN_ROLE[c.id] || can(NAV_MIN_ROLE[c.id])) } : n)).filter((n) => !n.group || n.children.length);
   const navHTML = nav.map((n) => {
+    if (n.section) return `<div class="nav-sec" role="presentation">${n.section}</div>`;
     if (!n.group) return `<a class="nav-item ${navPage === n.id ? 'active' : ''}" href="#/t/${S.teamId}/${n.id}">${icon(n.icon)}${n.label}</a>`;
     const open = S.openGroups.has(n.group) || n.children.some((c) => c.id === navPage);
     return `<div class="nav-group ${open ? 'open' : ''}" data-group="${n.group}">

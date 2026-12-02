@@ -3,12 +3,12 @@
    - 파일 뒤쪽은 버전별 덧붙임(v8.1~v8.10)이라 같은 선택자가 다시 나오면 뒤의 것이 이깁니다.
    - 휴대폰 화면은 @media (max-width: 900px). */
 :root {
-  /* 브랜드: 청록 */
-  --primary: #0f766e; --primary-dark: #115e59; --primary-soft: #e6f4f2; --primary-tint: #eef6f5;
-  --primary-line: #99d5cc; --primary-hit: #c4e8e2; --primary-ink: #0f3d3a;
+  /* 브랜드: 블루 (흰 글자 5.1:1) */
+  --primary: #0b63f3; --primary-dark: #0a4fcf; --primary-soft: #eaf2ff; --primary-tint: #f2f7ff;
+  --primary-line: #a9c8ff; --primary-hit: #cfe0ff; --primary-ink: #0a2a66;
   --accent: var(--primary);
   /* 재고 움직임: 입고·출고·이동·조정 */
-  --in: #3d6af2; --in-strong: #2a5bd7; --in-soft: #eaf0ff;
+  --in: #0a7a55; --in-strong: #0a6e4b; --in-soft: #e6f6ef; /* 입고 = 늘어남 → 초록 (브랜드 파랑과 구별) */
   --out: #d92d3a; --out-strong: #b42330; --out-ink: #8f1d26; --out-soft: #ffeef0;
   --move: #a86200; --move-strong: #8a4b00; --move-soft: #fff4e0; --move-icon: #f5a524;
   --adjust: #7c3aed; --adjust-soft: #f1ebff;
@@ -22,7 +22,7 @@
   --on-fill: #ffffff; --toast-bg: #1f2329;
   /* 사이드바 (어두운 남색) */
   --side-bg: #0f172a; --side-text: #cbd5e1; --side-text-2: #94a3b8; --side-strong: #f1f5f9; --side-mute: #64748b;
-  --side-accent: #2dd4bf; --side-grad-end: #134e4a;
+  --side-accent: #60a5fa; --side-grad-end: #0a3a8c;
   /* 글자 크기 */
   --fs-2xs: 11px; --fs-xs: 12px; --fs-sm: 13px; --fs-md: 14px; --fs-lg: 15px; --fs-xl: 16px;
   --fs-2xl: 18px; --fs-3xl: 20px; --fs-4xl: 22px; --fs-5xl: 24px;
@@ -463,7 +463,7 @@ table.tbl { width: 100%; border-collapse: separate; border-spacing: 0; min-width
 body { background: var(--page); }
 .btn { border-radius: 8px; }
 .input, select.input, textarea.input { border-radius: 8px; }
-.input:focus { box-shadow: 0 0 0 3px rgba(15, 118, 110, .15); }
+.input:focus { box-shadow: 0 0 0 3px rgba(11, 99, 243, .16); }
 
 /* 사이드바 */
 .sidebar { background: var(--side-bg); border-right: 0; color: var(--side-text); }
@@ -499,7 +499,7 @@ body { background: var(--page); }
 .card { border-radius: 12px; box-shadow: var(--card-shadow); }
 .loc-tab.active { background: var(--primary); border-color: var(--primary); }
 .team-card { border-radius: 12px; }
-.team-card:hover { border-color: var(--primary-line); box-shadow: 0 4px 14px rgba(15, 118, 110, .10); }
+.team-card:hover { border-color: var(--primary-line); box-shadow: 0 4px 14px rgba(11, 99, 243, .10); }
 .team-icon { color: var(--primary); background: var(--primary-soft); border-color: transparent; }
 .auth-wrap { background: linear-gradient(160deg, var(--side-bg) 0%, var(--side-grad-end) 100%); }
 .auth-card { border: 0; box-shadow: 0 20px 50px rgba(0,0,0,.25); }
@@ -1118,3 +1118,44 @@ h1, h2, h3 { line-height: 1.3; }
 
 /* ---------- v8.12: 화면 읽기 전용 글자 (보이지 않지만 읽힘) ---------- */
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* ---------- v8.14: 밝은 사이드 메뉴 (구역 이름 + 2단 위계) ---------- */
+:root { --sidebar: 248px; }
+.sidebar { background: var(--surface); color: var(--text); border-right: 1px solid var(--line); }
+.sidebar .nav { padding: 4px 12px 16px; overflow-y: auto; flex: 1; }
+/* 팀 전환: 카드처럼 */
+button.team-switch, .team-switch { margin: 14px 12px 6px; width: calc(100% - 24px); padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px;
+  background: var(--surface); color: var(--text); font-size: var(--fs-lg); font-weight: 700; box-shadow: var(--card-shadow); }
+.team-switch:hover { background: var(--hover); }
+.team-switch .updown { color: var(--text-3); }
+.team-letter.sm { background: var(--primary-soft); color: var(--primary); }
+/* 구역 이름 */
+.nav-sec { padding: 18px 12px 6px; font-size: var(--fs-xs); font-weight: 600; color: var(--text-3); letter-spacing: 0; }
+/* 1단 항목: 아이콘 + 이름, 15px */
+.sidebar .nav-item { height: 40px; gap: 10px; padding: 0 12px; margin: 1px 0; border-radius: 10px; color: var(--text); font-size: var(--fs-lg); font-weight: 500; }
+.sidebar .nav-item svg { width: 18px; height: 18px; color: var(--text-3); stroke-width: 1.8; }
+.sidebar .nav-item:hover { background: var(--hover); }
+.sidebar .nav-item.active { background: var(--bg-2); color: var(--text); font-weight: 700; }
+.sidebar .nav-item.active svg { color: var(--primary); }
+.sidebar .nav-group.open > .nav-item, .sidebar .nav-group.open > .nav-item svg:first-child { color: var(--text); }
+.sidebar .nav-item .caret { width: 16px; height: 16px; color: var(--text-3); transform: rotate(-90deg); }
+.sidebar .nav-group.open > .nav-item .caret { transform: none; }
+/* 2단 항목: 아이콘 없이 들여쓰기, 14px 회색 → 고른 것만 진하게 */
+.sidebar .nav-sub { padding: 2px 0 6px 28px; }
+.sidebar .nav-sub .nav-item { height: 36px; font-size: var(--fs-md); font-weight: 400; color: var(--text-2); }
+.sidebar .nav-sub .nav-item.active { background: transparent; color: var(--primary); font-weight: 700; }
+.sidebar .nav-sub .nav-item:hover { background: var(--hover); }
+/* 아래 사용자 */
+.sidebar-foot { border-top: 1px solid var(--line); }
+.sidebar-foot .who b { color: var(--text); }
+.sidebar-foot .muted { color: var(--text-3); }
+.sidebar-foot .avatar.letter { background: var(--primary-soft); color: var(--primary); }
+.sidebar :focus-visible { outline-color: var(--primary); }
+.collapse-btn { color: var(--text-3); }
+/* 휴대폰 위쪽 바도 밝게 (사이드 메뉴와 같은 바탕) */
+.mobile-top { background: var(--surface); color: var(--text); border-bottom: 1px solid var(--line); }
+.mobile-top .btn-ghost { color: var(--text); }
+@media (max-width: 900px) {
+  .sidebar .nav-item { height: 44px; }
+  .sidebar .nav-sub .nav-item { height: 42px; }
+}
